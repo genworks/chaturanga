@@ -2520,11 +2520,24 @@ function ringStep(f,t){if(!UI||!UI.ring){return;}
   UI.ring.tf.rotation=(s<1e-6)?new X3D.SFRotation(0,0,1,0):new X3D.SFRotation(q.x/s,q.y/s,q.z/s,a);}
  else{on=false;}
  setSw(UI.ring.sw,on);st.ring=on;}
-/* the sky: the size heading's data-sky (six faces' addresses, then the ground's r g b),
-   bound as a Background in the scene's y-up root and the ground recolored; with none, or
-   while the 3D board is hidden (no faces fetched), the scene's own white and green */
-var SKY={scene:null,key:null,node:null,mat:null,orig:null},FACES=['front','back','left','right','top','bottom'];
+/* the sky: the size heading's data-sky (the set's atlas, then the ground's r g b): the atlas
+   is cut into its six faces once (3 x 2: front back left, right top bottom; kept as blob
+   addresses), bound as a Background in the scene's y-up root, the ground recolored; with
+   none, or while the 3D board is hidden (nothing fetched), the scene's own white and green */
+var SKY={scene:null,key:null,node:null,mat:null,orig:null,cut:{}},FACES=['front','back','left','right','top','bottom'];
 st.sky='';
+function skyCut(src,done){var c=SKY.cut[src];if(c&&c.urls){done(c.urls);return;}
+ if(c){c.wait.push(done);return;}
+ c=SKY.cut[src]={urls:null,wait:[done]};
+ var fin=function(u){if(!u){delete SKY.cut[src];}else{c.urls=u;}c.wait.forEach(function(f){f(u);});c.wait=[];};
+ var img=new Image();
+ img.onerror=function(){fin(null);};
+ img.onload=function(){try{var w=Math.floor(img.naturalWidth/3),h=Math.floor(img.naturalHeight/2),out=[],left=6;
+  for(var i=0;i<6;i++){(function(i){var cv=document.createElement('canvas');cv.width=w;cv.height=h;
+   cv.getContext('2d').drawImage(img,(i%3)*w,Math.floor(i/3)*h,w,h,0,0,w,h);
+   cv.toBlob(function(b){out[i]=b?URL.createObjectURL(b):null;if(--left===0){fin(out.every(Boolean)?out:null);}},'image/jpeg',0.95);})(i);}}
+  catch(e){rec(e);fin(null);}};
+ img.src=src;}
 function skyMat(n,d){if(!n||d>5){return null;}
  try{if(n.getNodeTypeName()==='Material'){return n;}}catch(e){return null;}
  var ks=['children','appearance','material'];
@@ -2544,12 +2557,14 @@ function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
   if(SKY.mat){var c=SKY.mat.diffuseColor;SKY.orig=[c.r,c.g,c.b];}}
  if(SKY.node){SKY.node.set_bind=false;try{scene.removeRootNode(SKY.node);}catch(e){}SKY.node=null;}
  var a=k.split(' ').filter(Boolean);
- if(a.length===9){var b=scene.createNode('Background');
-  for(var i=0;i<6;i++){b[FACES[i]+'Url']=new X3D.MFString(a[i]);}
-  scene.rootNodes.push(b);b.set_bind=true;SKY.node=b;
-  if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[6],+a[7],+a[8]);}}
- else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}
- SKY.scene=scene;SKY.key=k;st.sky=(a.length===9)?a[0]:'';}
+ SKY.scene=scene;SKY.key=k;st.sky='';
+ if(a.length===4){
+  if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[1],+a[2],+a[3]);}
+  skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k||SKY.node){return;}
+   try{var b=scene.createNode('Background');
+    for(var i=0;i<6;i++){b[FACES[i]+'Url']=new X3D.MFString(u[i]);}
+    scene.rootNodes.push(b);b.set_bind=true;SKY.node=b;st.sky=a[0];}catch(e){rec(e);}});}
+ else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}}
 function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
 var moQ=false;
 try{new MutationObserver(function(rs){
@@ -2647,16 +2662,14 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
     ("canal-city" "Canal quay" "0.372 0.421 0.474"))
   "The skies of the 3D board: the set's name, its label in the menu, and the ground's
 diffuseColor measured from the set's own ground (two raised after the in-page look, where
-the page's lights made the plane read darker than the photo ground).  Each set is six 1024 px faces, uploaded
-as <set>-<face>.jpg; made by us with an open-weights model (FLUX.2 klein 4B, Apache-2.0).")
-
-(defparameter *cs-sky-faces* '("front" "back" "left" "right" "top" "bottom")
-  "X3D Background's faces in the y-up root frame: front is -Z, toward Black's side.")
+the page's lights made the plane read darker than the photo ground).  Each set is one file,
+<set>-sky.jpg: its six 1024 px faces in a 3 x 2 grid (front back left, then right top
+bottom), which the page's script cuts apart; one file a set because a deployment carries at
+most 10 files.  Made by us with an open-weights model (FLUX.2 klein 4B, Apache-2.0).")
 
 (defun cs-sky-files ()
-  "Every sky face's file name, for the app's public-files."
-  (loop for s in *cs-skies*
-        append (loop for f in *cs-sky-faces* collect (format nil "~a-~a.jpg" (first s) f))))
+  "Every sky's file name, for the app's public-files."
+  (loop for s in *cs-skies* collect (format nil "~a-sky.jpg" (first s))))
 
 (defun cs-sky-url (name)
   "The address of the uploaded file NAME: the lab's own-file-url when this file is
@@ -2668,16 +2681,13 @@ under an older lab), else the in-house folder."
         (format nil "/chaturanga-files/~a" name))))
 
 (defun cs-sky-data (key)
-  "The size heading's data-sky for sky KEY: the six faces' addresses then the ground's
+  "The size heading's data-sky for sky KEY: the set's file's address then the ground's
 r g b, space-separated, & written as &amp; (the page writes attributes as they are);
 empty for no sky."
   (let ((s (assoc key *cs-skies* :test #'equal)))
     (if (null s)
         ""
-        (cs-amp (format nil "~{~a~^ ~} ~a"
-                        (mapcar (lambda (f) (cs-sky-url (format nil "~a-~a.jpg" (first s) f)))
-                                *cs-sky-faces*)
-                        (third s))))))
+        (cs-amp (format nil "~a ~a" (cs-sky-url (format nil "~a-sky.jpg" (first s))) (third s))))))
 
 (defun cs-amp (s)
   "S with each & written as &amp;."

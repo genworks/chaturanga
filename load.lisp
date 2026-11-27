@@ -21,8 +21,9 @@
 
 (gwl:publish-gwl-app "/chaturanga" (intern "APP" :chaturanga))
 
-;; The sky faces, in-house: the app's cs-sky-url falls back to this folder when it is not
+;; The skies, in-house: the app's cs-sky-url falls back to this folder when it is not
 ;; compiled in a lab session or deployment (where the lab's files door serves them).  The
-;; folder is also what a deploy sends: pl-deploy --files /projects/tmp-shots/chess-lab/sky-files
+;; folder is also what a deploy sends: pl-deploy --files /projects/tmp-shots/chess-lab/sky-atlas
+;; (one <set>-sky.jpg a set: a deployment carries at most 10 files and 8 MB)
 (net.aserve:publish-directory :prefix "/chaturanga-files/"
-                              :destination "/projects/tmp-shots/chess-lab/sky-files/")
+                              :destination "/projects/tmp-shots/chess-lab/sky-atlas/")
