@@ -1321,6 +1321,11 @@ pole, a sharp wall) or more than MAX-ANGLE degrees off, the face normal itself."
   "Plist: piece type -> its :fine chord tolerance in mm at park size, the smallest that
 keeps the piece within its triangle budget (bp-tune in bp-export.lisp writes the values).")
 
+(defun bp-n2 (x)
+  "X to two places, without trailing zeros: 0.5 -> \"0.5\", 1.0 -> \"1\", -0.001 -> \"0\"."
+  (let ((s (string-right-trim "." (string-right-trim "0" (format nil "~,2f" x)))))
+    (if (string= s "-0") "0" s)))
+
 (defparameter *bp-x3d-cache* (make-hash-table :test #'equal #+sbcl :synchronized #+sbcl t)
   "The X3D text of each piece's Group content by (type scale heading tolerance color);
 made afresh at each load of this file (in-house, 2026-11-27).")
@@ -1522,9 +1527,11 @@ and turned by HEADING."
              (with-output-to-string (out)
                (let ((first t))
                  (map nil (lambda (p)
+                            ;; whole mm for points (park size) and two places for unit
+                            ;; normals: the text X_ITE must parse is what a scene load costs
                             (if (= digits 1)
-                                (format out "~:[, ~;~]~,1f ~,1f ~,1f" first (get-x p) (get-y p) (get-z p))
-                                (format out "~:[, ~;~]~,3f ~,3f ~,3f" first (get-x p) (get-y p) (get-z p)))
+                                (format out "~:[ ~;~]~d ~d ~d" first (round (get-x p)) (round (get-y p)) (round (get-z p)))
+                                (format out "~:[ ~;~]~a ~a ~a" first (bp-n2 (get-x p)) (bp-n2 (get-y p)) (bp-n2 (get-z p))))
                             (setq first nil))
                       vectors)))))
       (cl-who:with-html-output (*stream* nil :indent nil)
@@ -1536,9 +1543,10 @@ and turned by HEADING."
                                         (mapcar (lambda (c) (* shade c))
                                                 (subseq (coerce (lookup-color (the color)) 'list) 0 3)))))
                              (write-the material-properties)))
-          (:|IndexedFaceSet| :|creaseAngle| (format nil "~,2f" (the crease-angle)) :|solid| "false"
-            :|normalPerVertex| "true"
-            :|coordIndex| (format nil "~{~{~d~^ ~} -1~^ ~}" tris)
+          ;; an IndexedTriangleSet: the same triangles as an IndexedFaceSet without the -1
+          ;; after each (the normals are given, so no crease angle is wanted)
+          (:|IndexedTriangleSet| :|solid| "false" :|normalPerVertex| "true"
+            :|index| (format nil "~{~{~d~^ ~}~^ ~}" tris)
             (:|Coordinate| :|point| (triples points 1))
             (:|Normal| :|vector| (triples normals 3)))))))))
 
@@ -2095,7 +2103,11 @@ var st=window.chess3d={proxies:[],selected:null,markers:[],hover:null,drag:null,
  lastError:sessionStorage.getItem('chess-3d-error')||''};
 function showErr(){var e=document.getElementById('chess-3d-error');if(!e){return;}
  if(st.lastError){e.textContent='Last 3D error: '+st.lastError;e.style.display='';}else{e.textContent='';e.style.display='none';}}
-function rec(x){var m=(x&&x.message)?x.message:String(x);st.lastError=m;
+function rec(x){var m=(x&&x.message)?x.message:String(x),sk=(x&&x.stack)?String(x.stack):'';
+ /* X_ITE's own resize handler throws while a redrawn scene replaces the old canvas; the new
+    scene comes up regardless, so that one is not shown to the player (in-house, P4b) */
+ if(/limitFramebufferSize/.test(sk)&&/x_ite/.test(sk)){st.xiteResizeErrors=(st.xiteResizeErrors||0)+1;return;}
+ st.lastError=m;st.lastStack=sk.slice(0,600);
  try{sessionStorage.setItem('chess-3d-error',m);}catch(e){}showErr();}
 window.addEventListener('error',function(ev){rec(ev.error||ev.message);});
 window.addEventListener('unhandledrejection',function(ev){rec(ev.reason);});
