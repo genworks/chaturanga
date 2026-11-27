@@ -181,3 +181,27 @@ with it are noted.
   `expire_sessions` switch for the agent's own private deployment.  A
   `slow_server` setting for check_app (a delay on each request) would
   bring ordering faults into view.  Private and ships.
+
+## 10. The lab's admission checks, which in-house work skipped (the other way round)
+
+- **What happened:** public-11 was refused at Dave's Deploy (2026-11-27):
+  "the source defines x3d, which is a name Lisp, Gendl or GWL already
+  has".  The file's `(define-lens (x3d bp-piece) ...)`, from P4b, gives
+  GWL's x3d format a lens for our own type; the lab's
+  `foreign-definitions` (kinds.lisp) takes the first element of a
+  defining form's list name, so for define-lens it reads the format as
+  what is defined.  `write-model` refuses before compiling.  The
+  in-house load never runs that guard, so twenty proofs passed a file
+  the lab would not take.
+- **Now:** `admit.lisp` in this repository mirrors the lab's two
+  refusals (an in-package line; for a web app, a defined name the
+  session package does not own), read in a fresh package made as the
+  lab makes one.  Every public-N goes through
+  `(chaturanga-admit:check FILE)` before it is handed over; public-9
+  passes, public-11 is refused for x3d, as at the Deploy.
+- **The gap here runs the other way:** a lab agent meets this refusal
+  at its first write_model; in-house work met it only at the Deploy.
+- **Offer:** `pl-deploy --check` (or a `check_admission` call) that runs
+  write-model's refusals on a file without saving it, so a file made
+  outside the lab learns before the Deploy.  And for the guard: read a
+  define-lens's TYPE, the list's second element, as what it defines.
