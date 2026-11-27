@@ -1039,6 +1039,9 @@ ones until there is room for ROOM more under the cap."
 ;;; batten-pieces.lisp (sha256 226e46a4170f6ab601eb0fd69c0bd965111dcb8420735ff572cc14d9e24b2176)
 ;;; and staunton.lisp (sha256 d04de2bb920b83c55bf8fab12f9c63215ef2429e5d3ecee6279c8047002fa770),
 ;;; pasted below without their in-package lines.  44,856 triangles for 32 pieces at :fine.
+;;; Changed in-house since (each change marked "in-house, 2026-11-27"): the x3d lens writes
+;;; IndexedTriangleSets in shorter numbers, keeps each kind's text in *bp-x3d-cache*, and
+;;; says why no mesh is shared between pieces (bp-n2 and *bp-x3d-cache* are new).
 
 ;;; batten-pieces.lisp -- chess pieces as Batten NURBS surfaces, for Chaturanga.
 ;;;

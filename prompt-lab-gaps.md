@@ -122,3 +122,39 @@ with it are noted.
   order, its type, size and status, and the count in flight when each was
   asked.  All levels; it is read-only and already in the browser's log.
 - **Safety:** none beyond entry 1.
+- **Two more gaps, found at P4b (2026-11-27):**
+  - weblook measures the 3D scene BEFORE its one click, so a pane behind a
+    checkbox (the chess board) is measured hidden, and nothing is measured
+    after the click.  `tmp-shots/chess-lab/tris3d.js` (on webshot-cdp.js)
+    seats a player, shows the pane, then counts.  Offer: let `probe3d` run
+    after the click too.
+  - On the chess landing page (no table yet) the shown 3D pane comes out
+    black in a headless picture, with weblook's flags and with the chess
+    rig's software-GL flags alike (`--use-gl=angle --use-angle=swiftshader
+    --enable-unsafe-swiftshader --ignore-gpu-blocklist`), for public-8 and
+    public-10 both; seated at a table it draws in color.  Not yet
+    explained.  So a look at a 3D page should be taken where a user
+    would play, which weblook's one click cannot reach.  Offer: a short
+    list of steps (click, wait, click) before the 3D probe and picture.
+  - weblook starts `chromium` with only `--headless=new` (the software-GL
+    flags go to headless-shell alone); whether that changes what X_ITE
+    draws is untested here.
+
+## 8. Short targeted probes in the scripted browser, and the stack of a page error
+
+- **Used for:** P4b's faults, each found in minutes instead of a 20-minute
+  game run: `mkpick.js` (which pieces answer the pointer: 2 of 10 with any
+  DEF/USE between pieces, 10 of 10 without), `mkredraw2.js` (where a
+  redraw's seconds go: DOM arrival, X_ITE's scene gone and back),
+  `mkpromo.js` (the promotion, Undo and New game redraws watched for 30 s
+  each), and `chess3d.lastStack`, which named X_ITE's own resize handler
+  as the source of the page's 'Last 3D error'.  In the bridge, timing each
+  slot of the X_ITE renderer and sampling backtraces of a render thread.
+- **A prompt couldn't:** the lab agent sees one screenshot and the console
+  after `check_app`; a fault that needs a seated pair, a move and a timed
+  watch is out of its reach, and a minified stack needs the page's own
+  error hook to be read at all.
+- **Offer:** in `look_at_page`, a page-side watch that a step arms
+  (mutations, a named global polled each frame) and the console's errors
+  WITH their stacks.  Private and ships; the backtrace sampling is
+  ships only (it is the whole server).
