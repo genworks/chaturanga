@@ -213,7 +213,11 @@ with it are noted.
   where an undefined function is reported only if it is still undefined
   when the unit ends, and a warm image hides it once any load has defined
   it.  `admit.lisp` now also compiles the file cold, in a fresh package
-  and a unit of its own; for a true cold compile it runs in narad's
-  engine room (SBCL, as the lab's VM; Batten but no prompt-lab, so
-  `prompt-lab:web-app` is read as `base-ajax-sheet` in a temporary copy,
-  which leaves two known stand-in warnings, param-field and view-control).
+  and a unit of its own.  For parity it runs in a throwaway container of
+  `genworks/gendl:devo-ccl`, the image the hangar's make-rootfs builds
+  the lab's VM from (CCL; corrected by the desk: not SBCL as first
+  written here): `cold-ccl.lisp`.  That image has Batten but no
+  prompt-lab, so `prompt-lab:web-app` is read as `base-ajax-sheet` in a
+  temporary copy, which leaves two known stand-in warnings, param-field
+  and view-control.  On public-11 it gives exactly the Deploy's four.
+  Narad's engine room (SBCL) serves as a quick second opinion.
