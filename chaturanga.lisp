@@ -2540,13 +2540,17 @@ function eye(){var g=window.GWL_XITE;if(!g||typeof g.pose!=='function'){return n
 setInterval(tick,300);
 })();")
 
-(defun cs-page-js (poll-call arrive-call link-call key-id name-id table-id)
-  "The page's small script: the visitor key and table from the browser, arrival, the link."
+(defun cs-page-js (poll-call arrive-call link-call key-id name-id table-id arrive-key-call link-key-call)
+  "The page's small script: the visitor key and table from the browser, arrival, the link.
+The arrival calls carry the key, name and table fields with them (or the key alone when the
+page shows no name and table fields), so the server has them before it seats anyone: sent as
+separate changes, a slow server could take the arrival first and seat no one."
   (format nil "(function(){
 function ev(){return {target:document.body,preventDefault:function(){},stopPropagation:function(){}};}
 function poll(){var event=ev();~a}
-function arrive(){var event=ev();~a}
-function arriveLink(){var event=ev();~a}
+function fields(){return !!document.getElementById('~a')&&!!document.getElementById('~a');}
+function arrive(){var event=ev();if(fields()){~a}else{~a}}
+function arriveLink(){var event=ev();if(fields()){~a}else{~a}}
 function banner(m){var b=document.getElementById('chess-net');
 if(!b){b=document.createElement('div');b.id='chess-net';b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:10000;background:#fbbf24;color:#1f2937;text-align:center;padding:8px 12px;font-weight:bold';document.body.appendChild(b);}
 b.textContent=m;}
@@ -2599,7 +2603,8 @@ if(recent()){return;}
 fetch(location.href,{cache:'no-store'}).then(function(r){if(r.ok&&!recent()){sessionStorage.setItem('chess-reload',String(Date.now()));location.reload();}}).catch(function(){});}
 setInterval(dog,10000);
 setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
-})();" poll-call arrive-call link-call key-id name-id name-id table-id))
+})();" poll-call name-id table-id arrive-call arrive-key-call link-call link-key-call
+          key-id name-id name-id table-id))
 
 (define-object app (datastar-mixin prompt-lab:web-app)
   :input-slots
@@ -2758,12 +2763,16 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
         (:button :type "button" :id "chess-redraw-3d" :style "display:none"
                  :onclick (the (gdl-ajax-call :function-key :redraw-3d)))
         (str (the beat-section div))
-        (:script (str (cs-page-js (the (gdl-ajax-call :function-key :poll :quiet? t))
-                                  (the (gdl-ajax-call :function-key :arrive :quiet? t))
-                                  (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t))
-                                  (symbol-name (the key-control id))
-                                  (symbol-name (the name-control id))
-                                  (symbol-name (the table-control id)))))
+        (:script (str (let ((all (list (the key-control) (the name-control) (the table-control)))
+                            (key (list (the key-control))))
+                        (cs-page-js (the (gdl-ajax-call :function-key :poll :quiet? t))
+                                    (the (gdl-ajax-call :function-key :arrive :quiet? t :form-controls all))
+                                    (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t :form-controls all))
+                                    (symbol-name (the key-control id))
+                                    (symbol-name (the name-control id))
+                                    (symbol-name (the table-control id))
+                                    (the (gdl-ajax-call :function-key :arrive :quiet? t :form-controls key))
+                                    (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t :form-controls key))))))
         (:script (str *cs-board-js*))
         (:script (str *cs-3d-js*)))))
    (show-3d-form
