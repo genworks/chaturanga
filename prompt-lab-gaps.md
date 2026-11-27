@@ -158,3 +158,26 @@ with it are noted.
   (mutations, a named global polled each frame) and the console's errors
   WITH their stacks.  Private and ships; the backtrace sampling is
   ships only (it is the whole server).
+
+## 9. The server's heap and sessions, read and expired on purpose
+
+- **Used for:** public-11's leak check and per-page memory.  In the
+  bridge: the heap after a full GC, the big strings by size and first
+  characters (which named two retained scenes as public-11's), the
+  watcher lists' lengths, and every chess session's `expires-at` set
+  into the past and gwl's reaper step run on them, so twenty minutes'
+  expiry took a second.  That found the leak (101 pages kept, about
+  1.5 GB), proved its fix, and measured a 3D page at 6.4 MB and a 3D-off
+  page under 0.1 MB.
+- **And under load:** the in-house bridge's slow requests (4-5 s, from
+  GC) exposed a start-up race that a fast lab VM never shows: a page
+  sent its visitor key, its table and its arrival as three requests,
+  and the arrival could run first and seat no one.
+- **A prompt couldn't:** a lab agent has no heap reading, no session
+  list and no clock to move; it cannot see that pages outlive their
+  sessions, and its VM is too fast and too idle to show the race.
+- **Offer:** a read-only `app_memory` tool (heap after GC, live
+  sessions of the app, the app's largest objects by kind), and an
+  `expire_sessions` switch for the agent's own private deployment.  A
+  `slow_server` setting for check_app (a delay on each request) would
+  bring ordering faults into view.  Private and ships.
