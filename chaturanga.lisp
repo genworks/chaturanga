@@ -1349,12 +1349,7 @@ it within 1,500 triangles (*bp-fine-tolerances*, made by bp-tune)."
    ("Number. The turn about Z, radians, from facing +y; from FACING unless given."
     heading (if (eql (the facing) 1) 0d0 pi))
    (light-color :grey-light-very)
-   (dark-color :grey-slate-dark)
-   ("List or nil.  (:def NAME): name each of the piece's IndexedFaceSets NAME-g0, NAME-g1
-... (DEF); (:use NAME): write USEs of those instead of the meshes.  The chess model gives
-the first piece of each kind and color :def and the rest :use, so a scene carries each mesh
-once (in-house, 2026-11-27)."
-    x3d-share nil))
+   (dark-color :grey-slate-dark))
 
   :computed-slots
   ((s (/ (the square-size) 600d0))
@@ -1493,39 +1488,35 @@ and turned by HEADING."
     ()
     ;; the body's Shape, then each part's Shape in a Transform at its pivot (named by a
     ;; MetadataString); coordinates relative to the piece's center, or to the pivot.
-    ;; X3D-SHARE (:def NAME) names each IndexedFaceSet NAME-i, and (:use NAME) writes only
-    ;; USEs of them, so a scene carries each mesh once.  Only the geometry is shared: every
-    ;; piece keeps Groups and Shapes of its own, because X_ITE's TouchSensor does not answer
-    ;; for a piece whose whole Group is a USE.  The text is written once per kind, color,
-    ;; size, detail and share and kept in *bp-x3d-cache* (in-house, 2026-11-27).
-    (let* ((share (the x3d-share))
-           (key (list (class-name (class-of self)) (the s) (the heading) (the mesh-tolerance) (the color)
-                      (first share) (second share))))
+    ;; The text is written once per kind, color, size and detail and kept in
+    ;; *bp-x3d-cache* (in-house, 2026-11-27).  Every piece carries its own meshes: X_ITE
+    ;; 16.2.0's pointer sensors do not answer for a piece whose Group, IndexedFaceSet, or
+    ;; even only Coordinate and Normal is a USE of another piece's (the chess rig, P4b), so
+    ;; DEF/USE, which would cut the scene from 1.6 MB to 0.68 MB, is not used.
+    (let ((key (list (class-name (class-of self)) (the s) (the heading) (the mesh-tolerance) (the color))))
       (write-string (or (gethash key *bp-x3d-cache*)
                         (setf (gethash key *bp-x3d-cache*)
-                              (with-output-to-string (*stream*)
-                                (write-the (group-content (first share) (second share))))))
+                              (with-output-to-string (*stream*) (write-the group-content))))
                     *stream*)))
 
    (group-content
-    (mode name)
-    (flet ((ref (tag i) (when name (list mode (format nil "~a-~a~d" name tag i)))))
-      (cl-who:with-html-output (*stream* nil :indent nil)
-        (:|Group|
-          (loop for g in (the groups) for (points tris normals) in (the local-meshes) for pivot in (the pivots)
-                for i from 0
-                do (if (zerop i)
-                       (write-the (ifs-shape points tris normals nil (ref "g" i)))
-                       (cl-who:htm
-                        (:|Transform| :|translation| (format nil "~,1f ~,1f ~,1f" (get-x pivot) (get-y pivot) (get-z pivot))
-                          (:|MetadataString| :|name| "part" :|value| (format nil "&quot;~a&quot;" (first g)) :|containerField| "metadata")
-                          (write-the (ifs-shape points tris normals nil (ref "g" i)))))))
-          ;; shaded flat faces (a cut), each in its own darker Shape
-          (loop for (points tris normals shade) in (the local-shaded) for i from 0
-                do (write-the (ifs-shape points tris normals shade (ref "s" i))))))))
+    ()
+    (cl-who:with-html-output (*stream* nil :indent nil)
+      (:|Group|
+        (loop for g in (the groups) for (points tris normals) in (the local-meshes) for pivot in (the pivots)
+              for i from 0
+              do (if (zerop i)
+                     (write-the (ifs-shape points tris normals))
+                     (cl-who:htm
+                      (:|Transform| :|translation| (format nil "~,1f ~,1f ~,1f" (get-x pivot) (get-y pivot) (get-z pivot))
+                        (:|MetadataString| :|name| "part" :|value| (format nil "&quot;~a&quot;" (first g)) :|containerField| "metadata")
+                        (write-the (ifs-shape points tris normals))))))
+        ;; shaded flat faces (a cut), each in its own darker Shape
+        (loop for (points tris normals shade) in (the local-shaded)
+              do (write-the (ifs-shape points tris normals shade))))))
 
    (ifs-shape
-    (points tris normals &optional shade ref)
+    (points tris normals &optional shade)
     ;; per-vertex normals from the NURBS, so a light mesh shades like the true surface
     (flet ((triples (vectors digits)
              (with-output-to-string (out)
@@ -1545,15 +1536,11 @@ and turned by HEADING."
                                         (mapcar (lambda (c) (* shade c))
                                                 (subseq (coerce (lookup-color (the color)) 'list) 0 3)))))
                              (write-the material-properties)))
-          (if (eq (first ref) :use)
-              (cl-who:htm (:|IndexedFaceSet| :|USE| (second ref)))
-              (cl-who:htm
-               (:|IndexedFaceSet| :|DEF| (second ref)
-                 :|creaseAngle| (format nil "~,2f" (the crease-angle)) :|solid| "false"
-                 :|normalPerVertex| "true"
-                 :|coordIndex| (format nil "~{~{~d~^ ~} -1~^ ~}" tris)
-                 (:|Coordinate| :|point| (triples points 1))
-                 (:|Normal| :|vector| (triples normals 3)))))))))))
+          (:|IndexedFaceSet| :|creaseAngle| (format nil "~,2f" (the crease-angle)) :|solid| "false"
+            :|normalPerVertex| "true"
+            :|coordIndex| (format nil "~{~{~d~^ ~} -1~^ ~}" tris)
+            (:|Coordinate| :|point| (triples points 1))
+            (:|Normal| :|vector| (triples normals 3)))))))))
 
 ;;; The piece types are in staunton.lisp and chaturanga.lisp; bp-piece-type maps the
 ;;; app's kind characters to them.
@@ -1943,13 +1930,6 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
            :sequence (:size (length (the occupied)))
            :square-size (the square-size)
            :detail :fine
-           ;; the first piece of each kind and color carries the mesh (DEF), the rest USE it
-           :x3d-share (let* ((occ (the occupied))
-                             (i (the-child index))
-                             (key (lambda (o) (cons (cs-kind-char (cdr o)) (cs-color (cdr o)))))
-                             (k (funcall key (nth i occ))))
-                        (list (if (position k occ :key key :test #'equal :end i) :use :def)
-                              (format nil "cs-~(~a-~a~)" (car k) (cdr k))))
            :white? (eq :white (cs-color (cdr (nth (the-child index) (the occupied)))))
            :center (the (square-point (car (nth (the-child index) (the occupied))))))))
 
