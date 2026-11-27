@@ -1,0 +1,102 @@
+# What in-house chess work uses that a Prompt Lab agent lacks
+
+A running list, kept beside the chess repository since chess moved in-house
+(2026-11-27).  Each entry names a capability that was used, what it allowed
+that a lab prompt could not, and how it might be offered to a lab agent at
+each of three levels: the **free public lab**, **private sessions**, and
+**session ships** (a ship with its own readymax, the basilisk prompt-lab
+deploy shape).  Safety notes follow each entry where they matter.  The Prompt
+Lab session is building `look_at_page` (a headless-browser look); overlaps
+with it are noted.
+
+## 1. A scripted browser over the DevTools protocol, with a network log
+
+- **Used for:** every proof since P2 (`tmp-shots/chess-lab/two.js`): real
+  clicks and drags on the 3D canvas, a scan for which piece is under each
+  pixel, two or three browsers at one table, reloads mid-game, and a log of
+  every response at 400 or above, failed loads and exceptions.  It found
+  public-8's fault's shape in one load: every request 200, gdlAjax present.
+- **A prompt couldn't:** `check_app` renders the page on the server and never
+  runs its scripts, so the agent reported "not tried in a browser" after
+  every 3D prompt.
+- **Offer:** `look_at_page` covers the screenshot, the console and refused
+  requests.  The missing parts are *scripted steps with values read back*
+  (eval in the page, click at a computed point, wait for a condition) and a
+  *second browser on the same app*.  Public lab: screenshots and the
+  console only.  Private: scripted steps, capped in count and time.  Ships:
+  the whole driver.
+- **Safety:** a scripted browser can be pointed anywhere.  Pin it to the
+  session's own app address and give it no stored credentials.
+
+## 2. A WebXR emulator in the test browser
+
+- **Used for:** every headset proof (Immersive Web Emulator 1.3.0's polyfill
+  injected before load, driven by its own window events): entering a
+  session, aiming the ray, the trigger and grip, the thumbstick, the head's
+  pose, the reference space granted.
+- **A prompt couldn't:** nothing in the lab can enter an immersive session,
+  so headset behaviour was untestable there.
+- **Offer:** an option of the scripted browser ("as a Quest").  Private and
+  ships only; it is heavy, and only 3D apps want it.
+- **Safety:** none beyond entry 1.  The polyfill stays in the test browser
+  and never reaches a served page.
+
+## 3. A frame-by-frame watch of the page (overlay, frame gaps, DOM changes)
+
+- **Used for:** the blink after a move (P3c), traced to the lab shell's busy
+  overlay in one run.  Screenshots had missed it three times.
+- **A prompt couldn't:** a still picture cannot show a 300 ms veil.
+- **Offer:** a `watch_page` mode of `look_at_page` returning a timeline
+  (frame gaps over 70 ms, overlay shown or hidden, elements replaced).
+  Private and ships.
+
+## 4. lisp_eval in the running app, and loading the file in a package of its own
+
+- **Used for:** loading public-8 in the bridge outside any lab package
+  (`load.lisp`), reading the page's own slots (`use-x3dom?`,
+  `use-svgpanzoom?`) on a live instance, and checking what a dead
+  `/sessions/` address answers.
+- **A prompt couldn't:** the lab's `evaluate` runs in the session's package
+  against the model object; it cannot see the page shell's slots or the
+  server's session table.
+- **Offer:** a read-only inspector for the session's own app instance.
+  Private: read only.  Ships: full.  Public: no.
+- **Safety:** a full REPL is the whole server.  Read-only inspection of the
+  session's own objects is the safe slice.
+
+## 4b. Clicking every control the page shows, on purpose
+
+- **Used for:** a ten-step check of the 3D pane's own buttons found that
+  the shell's Shaded | Wireframe | Hidden line toggle moves the pane off
+  X_ITE (to x3dom, or to an SVG), after which the chess board can't be
+  played until a reload.  It was on every public build since the 3D work
+  began, and no prompt's proof had pressed those buttons.
+- **A prompt couldn't:** the agent never saw the toolbar the lab shell adds
+  around its viewport, so it couldn't know the toggle was there.
+- **Offer:** a `look_at_page` step that lists every clickable control on
+  the page, including the shell's own, and clicks each in turn, reporting
+  exceptions and what changed.  All levels, capped.
+
+## 5. Edits by exact text or by form, with git per change
+
+- **Used for:** the public-9 fix: three exact-text edits, each written only
+  if the old text occurs once, balance-checked, then one commit.
+- **A prompt couldn't:** the lab's `edit_model` is similar.  The gap is
+  history: the lab keeps numbered versions but no message saying *why* each
+  changed.
+- **Offer:** a commit message per Save or prompt, shown in the version list.
+  All levels.
+
+## 6. Reading the deployed page from outside
+
+- **Used for:** one fetch of chess.gen.works showed the deployed page loads
+  x3dom.js and svg-pan-zoom.  The newer gendl on the public VM turns them on
+  by default; narad's lab runs an older gendl that does not.  That
+  difference was invisible from inside the lab.
+- **A prompt couldn't:** the agent sees its session's page, not the deployed
+  one.
+- **Offer:** `look_at_page` pointed at the session's *deployed* address
+  after a Deploy, under the same rate limits as a visitor.  Private and
+  ships.
+- **Safety:** the public site's flood guard counts these requests against
+  the visitor's address.  Count them and keep them few.

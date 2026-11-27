@@ -1,3 +1,5 @@
+;; Edited directly in-house from public-8 (sha256 9147d5c8e369ee20559319ec6649fccde75c83c67c637cd7e758a657b0db0fea), outside the Prompt Lab, from 2026-11-27.
+
 ;; Continued from prompt-lab session lucky-cog-81 (Copyright (C) 2026 the author of prompt-lab session lucky-cog-81).
 
 ;; Continued from prompt-lab session breezy-trestle-50 (Copyright (C) 2026 the author of prompt-lab session breezy-trestle-50).
@@ -1678,9 +1680,10 @@ function banner(m){var b=document.getElementById('chess-net');
 if(!b){b=document.createElement('div');b.id='chess-net';b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:10000;background:#fbbf24;color:#1f2937;text-align:center;padding:8px 12px;font-weight:bold';document.body.appendChild(b);}
 b.textContent=m;}
 function unbanner(){var b=document.getElementById('chess-net');if(b){b.remove();}}
+function why(){var w='';try{(performance.getEntriesByType('resource')||[]).forEach(function(e){if(/gdlajax/i.test(e.name)){var s=e.responseStatus;w=s?(s===429?' (the server refused a script: too many requests from this address)':' (a script came back '+s+')'):' (a script did not arrive)';}});}catch(x){}return w||' (a script of the page did not load)';}
 if(typeof gdlAjax!=='function'){var tries=parseInt(sessionStorage.getItem('chess-retry')||'0',10)||0;
-if(tries>=3){banner('The page did not load completely. Please reload in a minute.');return;}
-banner('The page did not load completely. Reloading...');sessionStorage.setItem('chess-retry',String(tries+1));
+if(tries>=3){banner('The page did not load completely'+why()+'. Please reload in a minute.');return;}
+banner('The page did not load completely'+why()+'. Reloading...');sessionStorage.setItem('chess-retry',String(tries+1));
 setTimeout(function(){location.reload();},[8000,20000,45000][tries]);return;}
 sessionStorage.removeItem('chess-retry');
 var k=localStorage.getItem('chess-visitor');
@@ -1734,6 +1737,17 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
    (objects (list (the board-3d))))
   :computed-slots
   ((graphics-format-default :x-ite)   ; the 3D pane is X_ITE, which carries the WebXR headset button
+   ;; nothing here draws with x3dom or pans an svg: keep their scripts (x3dom.js is about
+   ;; 1.5 MB) off the page, so fewer requests stand between a visitor and gdlajax
+   (use-x3dom? nil)
+   (use-svgpanzoom? nil)
+   ;; the pane keeps the View menu but not the Shaded | Wireframe | Hidden line toggle:
+   ;; those switch the pane off X_ITE, where the board's script and the headset cannot follow
+   (viewport-toolbar-html
+    (with-lhtml-string ()
+      (:div :class "absolute left-1 top-1 z-10 flex items-center rounded bg-white/80 px-2 py-0.5 text-xs shadow backdrop-blur select-none"
+        (:span :class "text-gray-600" "View")
+        (str (the view-control form-control)))))
    ;; the headset sees the park set at life size: the model's own span in metres, grass on the floor
    (table-top? (equal (the xr-size-control value) "table"))
    (visitor-id (let ((k (the key-control value))) (and (cs-valid-key? k) k)))   ; the key kept in the browser
