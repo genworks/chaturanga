@@ -2520,7 +2520,37 @@ function ringStep(f,t){if(!UI||!UI.ring){return;}
   UI.ring.tf.rotation=(s<1e-6)?new X3D.SFRotation(0,0,1,0):new X3D.SFRotation(q.x/s,q.y/s,q.z/s,a);}
  else{on=false;}
  setSw(UI.ring.sw,on);st.ring=on;}
-function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
+/* the sky: the size heading's data-sky (six faces' addresses, then the ground's r g b),
+   bound as a Background in the scene's y-up root and the ground recolored; with none, or
+   while the 3D board is hidden (no faces fetched), the scene's own white and green */
+var SKY={scene:null,key:null,node:null,mat:null,orig:null},FACES=['front','back','left','right','top','bottom'];
+st.sky='';
+function skyMat(n,d){if(!n||d>5){return null;}
+ try{if(n.getNodeTypeName()==='Material'){return n;}}catch(e){return null;}
+ var ks=['children','appearance','material'];
+ for(var i=0;i<ks.length;i++){var c=null;try{c=n[ks[i]];}catch(e){}if(!c){continue;}
+  if(ks[i]==='children'){for(var j=0;j<c.length;j++){var m=skyMat(c[j],d+1);if(m){return m;}}}
+  else{var m2=skyMat(c,d+1);if(m2){return m2;}}}
+ return null;}
+function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
+ var scene=v.browser.currentScene;if(!scene){return;}
+ var h=document.getElementById('chess-3d-size');if(!h){return;}
+ var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');
+ var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'';
+ if(scene===SKY.scene&&k===SKY.key){return;}
+ var wd=v.opts&&v.opts.worldDef,world=null;if(wd){try{world=scene.getNamedNode(wd);}catch(e){}}
+ var gnd=null;try{gnd=world.children[1].children[0].children[0];}catch(e){}if(!gnd){return;}
+ if(scene!==SKY.scene){SKY.node=null;SKY.mat=skyMat(gnd,0);SKY.orig=null;
+  if(SKY.mat){var c=SKY.mat.diffuseColor;SKY.orig=[c.r,c.g,c.b];}}
+ if(SKY.node){SKY.node.set_bind=false;try{scene.removeRootNode(SKY.node);}catch(e){}SKY.node=null;}
+ var a=k.split(' ').filter(Boolean);
+ if(a.length===9){var b=scene.createNode('Background');
+  for(var i=0;i<6;i++){b[FACES[i]+'Url']=new X3D.MFString(a[i]);}
+  scene.rootNodes.push(b);b.set_bind=true;SKY.node=b;
+  if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[6],+a[7],+a[8]);}}
+ else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}
+ SKY.scene=scene;SKY.key=k;st.sky=(a.length===9)?a[0]:'';}
+function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
 var moQ=false;
 try{new MutationObserver(function(rs){
   if(rs.every(function(r){var t=r.target;return t&&t.closest&&t.closest('#chess-3d-error,#chess-3d-fps');})){return;}
@@ -2606,9 +2636,57 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
 })();" poll-call name-id table-id arrive-call arrive-key-call link-call link-key-call
           key-id name-id name-id table-id))
 
+(defparameter *cs-skies*
+  '(("park-midday" "Park, midday" "0.585 0.67 0.36")
+    ("park-golden-hour" "Park, golden hour" "0.384 0.393 0.213")
+    ("park-overcast" "Park, overcast" "0.425 0.569 0.27")
+    ("mountains" "Mountain meadow" "0.401 0.499 0.27")
+    ("ocean" "Headland over the sea" "0.523 0.548 0.364")
+    ("lake-garden-morning" "Lake garden, morning" "0.352 0.45 0.286")
+    ("charbagh-garden" "Charbagh garden" "0.409 0.474 0.323")
+    ("canal-city" "Canal quay" "0.372 0.421 0.474"))
+  "The skies of the 3D board: the set's name, its label in the menu, and the ground's
+diffuseColor measured from the set's own ground.  Each set is six 1024 px faces, uploaded
+as <set>-<face>.jpg; made by us with an open-weights model (FLUX.2 klein 4B, Apache-2.0).")
+
+(defparameter *cs-sky-faces* '("front" "back" "left" "right" "top" "bottom")
+  "X3D Background's faces in the y-up root frame: front is -Z, toward Black's side.")
+
+(defun cs-sky-files ()
+  "Every sky face's file name, for the app's public-files."
+  (loop for s in *cs-skies*
+        append (loop for f in *cs-sky-faces* collect (format nil "~a-~a.jpg" (first s) f))))
+
+(defun cs-sky-url (name)
+  "The address of the uploaded file NAME: the lab's own-file-url when this file is
+compiled in a session or deployment (found at run time, so the file also loads in-house
+under an older lab), else the in-house folder."
+  (let ((f (and (find-package :prompt-lab) (find-symbol "OWN-FILE-URL-FOR" :prompt-lab))))
+    (or (and f (fboundp f)
+             (ignore-errors (funcall f (package-name (symbol-package 'cs-sky-url)) name)))
+        (format nil "/chaturanga-files/~a" name))))
+
+(defun cs-sky-data (key)
+  "The size heading's data-sky for sky KEY: the six faces' addresses then the ground's
+r g b, space-separated, & written as &amp; (the page writes attributes as they are);
+empty for no sky."
+  (let ((s (assoc key *cs-skies* :test #'equal)))
+    (if (null s)
+        ""
+        (cs-amp (format nil "~{~a~^ ~} ~a"
+                        (mapcar (lambda (f) (cs-sky-url (format nil "~a-~a.jpg" (first s) f)))
+                                *cs-sky-faces*)
+                        (third s))))))
+
+(defun cs-amp (s)
+  "S with each & written as &amp;."
+  (with-output-to-string (o)
+    (loop for c across s do (if (char= c #\&) (write-string "&amp;" o) (write-char c o)))))
+
 (define-object app (datastar-mixin prompt-lab:web-app)
   :input-slots
   ((title "Chess")
+   (public-files (cs-sky-files))        ; the sky faces, shown to the browser by the lab's files door
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -2782,18 +2860,22 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
           (str (the show-3d-control form-control))
           (:span "Show the 3D board (move the pieces with the mouse, or in a VR headset)")))
       (:div :id "chess-size-field"
-        (str (the (param-field "Size in a headset" (the xr-size-control)))))))
+        (str (the (param-field "Size in a headset" (the xr-size-control)))))
+      (:div :id "chess-sky-field"
+        (str (the (param-field "Sky" (the sky-control)))))))
    (view3d-html
     ;; the 3D card stays in the page; this section only shows or hides it and the size menu
     (if (the show-3d-control value)
         ""
-        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-size-field{display:none}"))))
+        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-size-field,#chess-sky-field{display:none}"))))
    (view3d-head-html
     (with-lhtml-string ()
       ;; data-xr, read by the page's script for the headset: world scale, the world
-      ;; translation's y and z in metres, eye height
+      ;; translation's y and z in metres, eye height.  data-sky: the sky's six faces and
+      ;; the ground's color (cs-sky-data), bound by the script without redrawing the scene
       (:h3 :class "text-lg font-medium text-gray-900" :id "chess-3d-size"
            :data-xr (if (the table-top?) "0.0001 0.758 -0.65 1.2" "0.001 0.08 -3.4 1.6")
+           :data-sky (cs-sky-data (the sky-control value))
            (str (if (the table-top?) "Table-top chess, 1:10" "Park chess, life size")))
       (:p :class "text-sm text-gray-600"
           (str (if (the table-top?)
@@ -3231,6 +3313,10 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
    (xr-size-control :type 'menu-form-control
                     :default "park" :domain :string :size 1 :ajax-submit-on-change? t
                     :choice-plist '("park" "Park, life size" "table" "Table-top, 1:10"))
+   (sky-control :type 'menu-form-control
+                :default "park-midday" :domain :string :size 1 :ajax-submit-on-change? t
+                :choice-plist (append (loop for s in *cs-skies* append (list (first s) (second s)))
+                                      (list "off" "None (plain white)")))
    (view3d-head-section :type 'base-html-div :inner-html (the view3d-head-html))
    (board-3d :type 'model
              ;; Black's edge is the near one: half a turn about the vertical.

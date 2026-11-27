@@ -20,3 +20,9 @@
   (load (compile-file source :output-file "/tmp/chaturanga-in-house.fasl")))
 
 (gwl:publish-gwl-app "/chaturanga" (intern "APP" :chaturanga))
+
+;; The sky faces, in-house: the app's cs-sky-url falls back to this folder when it is not
+;; compiled in a lab session or deployment (where the lab's files door serves them).  The
+;; folder is also what a deploy sends: pl-deploy --files /projects/tmp-shots/chess-lab/sky-files
+(net.aserve:publish-directory :prefix "/chaturanga-files/"
+                              :destination "/projects/tmp-shots/chess-lab/sky-files/")
