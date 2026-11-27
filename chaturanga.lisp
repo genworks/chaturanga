@@ -1044,7 +1044,10 @@ ones until there is room for ROOM more under the cap."
 ;;; pasted below without their in-package lines.  44,856 triangles for 32 pieces at :fine.
 ;;; Changed in-house since (each change marked "in-house, 2026-11-27"): the x3d lens writes
 ;;; IndexedTriangleSets in shorter numbers, keeps each kind's text in *bp-x3d-cache*, and
-;;; says why no mesh is shared between pieces (bp-n2 and *bp-x3d-cache* are new).
+;;; says why no mesh is shared between pieces (bp-n2 and *bp-x3d-cache* are new); the
+;;; lens's group and shape writers are plain functions (bp-x3d-group, bp-x3d-shape), not
+;;; output functions, and bp-tube's two unused bindings are gone, so the lab's cold
+;;; compile is quiet (public-12).
 
 ;;; batten-pieces.lisp -- chess pieces as Batten NURBS surfaces, for Chaturanga.
 ;;;
@@ -1118,9 +1121,7 @@ across the spine.  A section with A = B = 0 closes the end."
          (cs (mapcar (lambda (s) (bp-v (first s) (second s) (third s))) spine))
          (n (length cs)))
     (loop for i below n for s in spine
-          collect (let* ((prev (nth (max 0 (1- i)) cs))
-                         (next (nth (min (1- n) (1+ i)) cs))
-                         (tg (or dir (bp-spine-tangent cs i)))
+          collect (let* ((tg (or dir (bp-spine-tangent cs i)))
                          (b (bp-unit (bp-cross lateral tg))))
                     (bp-section (nth i cs) lateral b (fourth s) (fifth s) (or (sixth s) k))))))
 
@@ -1504,57 +1505,66 @@ and turned by HEADING."
     ;; 16.2.0's pointer sensors do not answer for a piece whose Group, IndexedFaceSet, or
     ;; even only Coordinate and Normal is a USE of another piece's (the chess rig, P4b), so
     ;; DEF/USE, which would cut the scene from 1.6 MB to 0.68 MB, is not used.
+    ;; The writing is done by functions of this file's own (bp-x3d-group, bp-x3d-shape),
+    ;; not by further output functions of the lens: those are methods on gdl-output
+    ;; generics that exist only once the lens is loaded, so a cold compile (the lab's)
+    ;; warned of them as undefined.
     (let ((key (list (class-name (class-of self)) (the s) (the heading) (the mesh-tolerance) (the color))))
       (write-string (or (gethash key *bp-x3d-cache*)
                         (setf (gethash key *bp-x3d-cache*)
-                              (with-output-to-string (*stream*) (write-the group-content))))
-                    *stream*)))
+                              (with-output-to-string (*stream*) (bp-x3d-group self))))
+                    *stream*)))))
 
-   (group-content
-    ()
+(defun bp-x3d-group (piece)
+  "Write PIECE's X3D Group to *stream*: its body, its parts each in a Transform at its pivot
+(named by a MetadataString), and its shaded flat faces.  Called inside the x3d lens's
+shape, so the format is bound."
+  (cl-who:with-html-output (*stream* nil :indent nil)
+    (:|Group|
+      (loop for g in (the-object piece groups)
+            for (points tris normals) in (the-object piece local-meshes)
+            for pivot in (the-object piece pivots)
+            for i from 0
+            do (if (zerop i)
+                   (bp-x3d-shape piece points tris normals)
+                   (cl-who:htm
+                    (:|Transform| :|translation| (format nil "~,1f ~,1f ~,1f" (get-x pivot) (get-y pivot) (get-z pivot))
+                      (:|MetadataString| :|name| "part" :|value| (format nil "&quot;~a&quot;" (first g)) :|containerField| "metadata")
+                      (bp-x3d-shape piece points tris normals)))))
+      ;; shaded flat faces (a cut), each in its own darker Shape
+      (loop for (points tris normals shade) in (the-object piece local-shaded)
+            do (bp-x3d-shape piece points tris normals shade)))))
+
+(defun bp-x3d-shape (piece points tris normals &optional shade)
+  "Write one X3D Shape of PIECE to *stream*: an IndexedTriangleSet of POINTS and TRIS with
+per-vertex NORMALS from the NURBS (so a light mesh shades like the true surface), in the
+piece's material, or its color times SHADE."
+  (flet ((triples (vectors digits)
+           (with-output-to-string (out)
+             (let ((first t))
+               (map nil (lambda (p)
+                          ;; whole mm for points (park size) and two places for unit
+                          ;; normals: the text X_ITE must parse is what a scene load costs
+                          (if (= digits 1)
+                              (format out "~:[ ~;~]~d ~d ~d" first (round (get-x p)) (round (get-y p)) (round (get-z p)))
+                              (format out "~:[ ~;~]~a ~a ~a" first (bp-n2 (get-x p)) (bp-n2 (get-y p)) (bp-n2 (get-z p))))
+                          (setq first nil))
+                    vectors)))))
     (cl-who:with-html-output (*stream* nil :indent nil)
-      (:|Group|
-        (loop for g in (the groups) for (points tris normals) in (the local-meshes) for pivot in (the pivots)
-              for i from 0
-              do (if (zerop i)
-                     (write-the (ifs-shape points tris normals))
-                     (cl-who:htm
-                      (:|Transform| :|translation| (format nil "~,1f ~,1f ~,1f" (get-x pivot) (get-y pivot) (get-z pivot))
-                        (:|MetadataString| :|name| "part" :|value| (format nil "&quot;~a&quot;" (first g)) :|containerField| "metadata")
-                        (write-the (ifs-shape points tris normals))))))
-        ;; shaded flat faces (a cut), each in its own darker Shape
-        (loop for (points tris normals shade) in (the local-shaded)
-              do (write-the (ifs-shape points tris normals shade))))))
-
-   (ifs-shape
-    (points tris normals &optional shade)
-    ;; per-vertex normals from the NURBS, so a light mesh shades like the true surface
-    (flet ((triples (vectors digits)
-             (with-output-to-string (out)
-               (let ((first t))
-                 (map nil (lambda (p)
-                            ;; whole mm for points (park size) and two places for unit
-                            ;; normals: the text X_ITE must parse is what a scene load costs
-                            (if (= digits 1)
-                                (format out "~:[ ~;~]~d ~d ~d" first (round (get-x p)) (round (get-y p)) (round (get-z p)))
-                                (format out "~:[ ~;~]~a ~a ~a" first (bp-n2 (get-x p)) (bp-n2 (get-y p)) (bp-n2 (get-z p))))
-                            (setq first nil))
-                      vectors)))))
-      (cl-who:with-html-output (*stream* nil :indent nil)
-        (:|Shape|
-          (:|Appearance| (if shade
-                             (cl-who:htm
-                              (:|Material| :|diffuseColor|
-                                (format nil "~{~,3f~^ ~}"
-                                        (mapcar (lambda (c) (* shade c))
-                                                (subseq (coerce (lookup-color (the color)) 'list) 0 3)))))
-                             (write-the material-properties)))
-          ;; an IndexedTriangleSet: the same triangles as an IndexedFaceSet without the -1
-          ;; after each (the normals are given, so no crease angle is wanted)
-          (:|IndexedTriangleSet| :|solid| "false" :|normalPerVertex| "true"
-            :|index| (format nil "~{~{~d~^ ~}~^ ~}" tris)
-            (:|Coordinate| :|point| (triples points 1))
-            (:|Normal| :|vector| (triples normals 3)))))))))
+      (:|Shape|
+        (:|Appearance| (if shade
+                           (cl-who:htm
+                            (:|Material| :|diffuseColor|
+                              (format nil "~{~,3f~^ ~}"
+                                      (mapcar (lambda (c) (* shade c))
+                                              (subseq (coerce (lookup-color (the-object piece color)) 'list) 0 3)))))
+                           (write-the-object piece material-properties)))
+        ;; an IndexedTriangleSet: the same triangles as an IndexedFaceSet without the -1
+        ;; after each (the normals are given, so no crease angle is wanted)
+        (:|IndexedTriangleSet| :|solid| "false" :|normalPerVertex| "true"
+          :|index| (format nil "~{~{~d~^ ~}~^ ~}" tris)
+          (:|Coordinate| :|point| (triples points 1))
+          (:|Normal| :|vector| (triples normals 3)))))))
 
 ;;; The piece types are in staunton.lisp and chaturanga.lisp; bp-piece-type maps the
 ;;; app's kind characters to them.

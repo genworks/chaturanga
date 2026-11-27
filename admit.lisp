@@ -83,14 +83,57 @@ defines that PACKAGE does not own, under RULE (:lens-by-type, the lab's since de
                               found :test #'equal))))))
     (nreverse found)))
 
-(defun check (file &key (rule :lens-by-type))
-  "The lab's two refusals for FILE, a web app's handover, under RULE: (:admitted t) when
-neither applies."
-  (let* ((source (uiop:read-file-string file))
+(defun substituted-copy (file substitutions)
+  "A temporary copy of FILE with each (OLD . NEW) of SUBSTITUTIONS made, for an image that
+lacks a package the file names; its pathname."
+  (let ((text (uiop:read-file-string file))
+        (copy (format nil "/tmp/admit-copy-~d.lisp" (get-universal-time))))
+    (loop for (old . new) in substitutions
+          do (loop for at = (search old text) while at
+                   do (setq text (concatenate 'string (subseq text 0 at) new (subseq text (+ at (length old)))))))
+    (with-open-file (out copy :direction :output :if-exists :supersede) (write-string text out))
+    copy))
+
+(defun compile-cold (file &key substitutions)
+  "Compile FILE as the lab does before loading it: alone, in a fresh package, in a
+compilation unit of its own, nothing loaded.  The warnings it gives, as strings.  The
+in-house load.lisp compiles and loads inside one unit, where CCL reports an undefined
+function only if it is still undefined when the unit ends, so it showed none of the four
+undefined-function warnings the lab's compile of public-11 gave (2026-11-27).  A warm
+image hides them too, once an earlier load has defined the function: run it where the
+file was never loaded.  Narad's engine room is SBCL, as the lab's VM is, and has Batten
+but no prompt-lab, so there pass SUBSTITUTIONS '((\"prompt-lab:web-app\" . \"base-ajax-sheet\")),
+and a copy is compiled."
+  (let* ((package (fresh-package))
+         (source (if substitutions (substituted-copy file substitutions) file))
+         (fasl (format nil "/tmp/~a.fasl" (package-name package)))
+         (warnings nil))
+    (unwind-protect
+         (handler-bind ((warning (lambda (w)
+                                   (push (substitute #\space #\newline (princ-to-string w)) warnings)
+                                   (muffle-warning w))))
+           (let ((*package* package)
+                 (*error-output* (make-broadcast-stream))
+                 (*standard-output* (make-broadcast-stream)))
+             (with-compilation-unit (:override t)
+               (compile-file source :output-file fasl))))
+      (ignore-errors (delete-file fasl))
+      (when substitutions (ignore-errors (delete-file source)))
+      (delete-package package))
+    (remove-duplicates (nreverse warnings) :test #'string= :from-end t)))
+
+(defun check (file &key (rule :lens-by-type) (compile t) substitutions)
+  "The lab's two refusals for FILE, a web app's handover, under RULE, and with COMPILE the
+warnings of a cold compile: (:admitted t :warnings (...)) when neither refusal applies."
+  (let* ((source (if substitutions
+                     (let ((copy (substituted-copy file substitutions)))
+                       (prog1 (uiop:read-file-string copy) (delete-file copy)))
+                     (uiop:read-file-string file)))
          (package (fresh-package))
          (in-package (in-package-line? source))
          (foreign (unwind-protect (foreign-definitions package source rule)
-                    (delete-package package))))
+                    (delete-package package)))
+         (warnings (when compile (compile-cold file :substitutions substitutions))))
     (if (or in-package foreign)
-        (list :admitted nil :in-package-line in-package :foreign foreign)
-        (list :admitted t))))
+        (list :admitted nil :in-package-line in-package :foreign foreign :warnings warnings)
+        (list :admitted t :warnings warnings))))

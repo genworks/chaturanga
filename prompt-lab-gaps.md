@@ -204,4 +204,16 @@ with it are noted.
 - **Offer:** `pl-deploy --check` (or a `check_admission` call) that runs
   write-model's refusals on a file without saving it, so a file made
   outside the lab learns before the Deploy.  And for the guard: read a
-  define-lens's TYPE, the list's second element, as what it defines.
+  define-lens's TYPE, the list's second element, as what it defines
+  (done, demos 69e8052).
+- **And its compile:** public-11's Deploy compiled with four warnings the
+  in-house load never showed (undefined gdl-output::group-content and
+  ifs-shape: a lens's output function calling another before the lens is
+  loaded).  load.lisp compiles and loads inside one compilation unit,
+  where an undefined function is reported only if it is still undefined
+  when the unit ends, and a warm image hides it once any load has defined
+  it.  `admit.lisp` now also compiles the file cold, in a fresh package
+  and a unit of its own; for a true cold compile it runs in narad's
+  engine room (SBCL, as the lab's VM; Batten but no prompt-lab, so
+  `prompt-lab:web-app` is read as `base-ajax-sheet` in a temporary copy,
+  which leaves two known stand-in warnings, param-field and view-control).
