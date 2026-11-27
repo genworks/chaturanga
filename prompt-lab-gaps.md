@@ -100,3 +100,25 @@ with it are noted.
   ships.
 - **Safety:** the public site's flood guard counts these requests against
   the visitor's address.  Count them and keep them few.
+
+## 7. weblook (look_at_page v1), and the request order it does not show
+
+- **Used for:** the public-9 proof (2026-11-27), run in the ready room's
+  container against the bridge: public-8 and public-9 at desktop and phone
+  widths, each in a fresh browser.  Both loaded, settled, drew the X_ITE
+  scene (28,844 triangles a frame), with no console errors, no failed or
+  refused requests and no sideways overflow.  Both draw the 3D checkbox
+  as a checkbox (the page's own rule overrides the shell's full-width
+  text-box styling from the head, so from the first paint).
+- **What it lacked:** a request waterfall.  The flood-guard question --
+  how many requests a fresh load makes, and how many are in flight when
+  the gdlajax script is asked -- needed `tmp-shots/chess-lab/reqorder.js`,
+  a thin caller of the shared `webshot-cdp.js`.  It found: public-8 asks
+  gdlajax as request 9, after 8 others (2,448 KB), with 8 in flight;
+  public-9 as request 6, after 5 others (1,577 KB), with 5 in flight.  A
+  whole load: 19 requests and 2,523 KB for public-8, 16 and 1,652 KB for
+  public-9; at most 9 and 6 in flight at once.
+- **Offer:** a `requests` section in weblook's report: every request in
+  order, its type, size and status, and the count in flight when each was
+  asked.  All levels; it is read-only and already in the browser's log.
+- **Safety:** none beyond entry 1.
