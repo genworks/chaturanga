@@ -1913,11 +1913,24 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
   ((placement (cs-start-placement))
    (square-size 600)
    (tile-thickness 60)
-   (ground-size 10000))
+   (ground-size 10000)
+   ("Boolean. Draw the pieces; nil while the page's 3D board is hidden." pieces? t))
   :computed-slots
   ((occupied (let ((out nil))
                (dotimes (i 64 (nreverse out))
-                 (when (svref (the placement) i) (push (cons i (svref (the placement) i)) out))))))
+                 (when (svref (the placement) i) (push (cons i (svref (the placement) i)) out)))))
+   ;; Each start piece the board lacks, drawn as a spare: the page's script keeps the spares
+   ;; out of the scene, so Undo and New game find their pieces without a redraw.  None when
+   ;; the pieces are not drawn at all (in-house, public-11).
+   (spares (when (the pieces?) (cs-spares (the placement))))
+   (spares-string (map 'string (lambda (p) (if (eq (cs-color p) :white)
+                                                (cs-kind-char p)
+                                                (char-downcase (cs-kind-char p))))
+                       (the spares)))
+   ;; what the scene draws: nothing while the 3D board is hidden (the page then carries
+   ;; the board and lawn only, as small as public-9's), else the board's pieces and spares
+   (drawn (when (the pieces?)
+            (append (the occupied) (mapcar (lambda (p) (cons nil p)) (the spares))))))
   :functions
   ((square-point (i)
      (translate (the center)
@@ -1936,15 +1949,29 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
           :center (translate (the (square-point (the-child index))) :down (/ (the tile-thickness) 2))
           :display-controls (list :color (if (oddp (+ (cs-file (the-child index)) (cs-rank (the-child index))))
                                              :wheat :sienna)))
+   ;; the pieces on the board, then the spares (square nil), parked under the ground
    (pieces :type (:sequence (mapcar (lambda (o) (bp-piece-type :staunton (cs-kind-char (cdr o))))
-                                     (the occupied)))
-           :sequence (:size (length (the occupied)))
+                                     (the drawn)))
+           :sequence (:size (length (the drawn)))
            :square-size (the square-size)
            :detail :fine
-           :white? (eq :white (cs-color (cdr (nth (the-child index) (the occupied)))))
-           :center (the (square-point (car (nth (the-child index) (the occupied))))))))
+           :white? (eq :white (cs-color (cdr (nth (the-child index) (the drawn)))))
+           :center (let ((sq (car (nth (the-child index) (the drawn)))))
+                     (if sq
+                         (the (square-point sq))
+                         (translate (the center) :down 3000))))))
 
 ;;; ---------------- the page ----------------
+
+(defun cs-spares (placement)
+  "The start set's pieces that PLACEMENT lacks, one for each missing piece, in the start
+placement's order, counted by kind and color (a second queen from a promotion stands in
+for none of the missing pawns)."
+  (let ((left (remove nil (coerce placement 'list))))
+    (loop for p across (cs-start-placement)
+          when p
+            if (member p left) do (setq left (remove p left :count 1))
+            else collect p)))
 
 (defun cs-glyph (p)
   (format nil "~a~a"
@@ -2208,11 +2235,14 @@ function reconcile(w,mayAnim){finish();
  if(anim){var tbp=document.querySelector('table.chess-board'),
   own=!!tbp&&parseInt(tbp.getAttribute('data-ply'),10)===window.chessOwnPly;animate(moves,gone,own?400:1500);}
  if(needs.length&&!asked){asked=true;st.redraws++;var b=document.getElementById('chess-redraw-3d');if(b){b.click();}}}
-function mapFrom(ds){PM=[];kept=[];pendingGone=[];var j=0;
+function mapFrom(ds,sp){PM=[];kept=[];pendingGone=[];var j=0;
  for(var i=0;i<64;i++){var c=ds[i];if(c==='.'){PM.push(null);continue;}
   var e=entries[j++];e.k=c.toUpperCase();e.c=(c===e.k)?'w':'b';
   if(e.out){try{PCont.children.push(e.n);}catch(x){rec(x);}e.out=false;}
-  place(e,i);PM.push(e);}}
+  place(e,i);PM.push(e);}
+ /* the spares the server drew under the ground (data-spares): straight into the kept pool */
+ sp=sp||'';for(var s=0;s<sp.length;s++){var f=entries[j++];if(!f){break;}var q=sp[s];
+  f.k=q.toUpperCase();f.c=(q===f.k)?'w':'b';if(!f.out){takeOut(f);}}}
 function go(f,t){var bs=document.querySelectorAll('.chess-moves button');var b=null;
  for(var i=0;i<bs.length;i++){if(bs[i].getAttribute('data-mv')===f+'-'+t){b=bs[i];break;}}
  if(!b){return false;}
@@ -2380,18 +2410,21 @@ function pieceTick(){
  var world=null;try{world=scene.getNamedNode(wd);}catch(e){}if(!world){return;}
  var tb=document.querySelector('table.chess-board');if(!tb){return;}
  var ds=tb.getAttribute('data-scene')||'';if(ds.length!==64){return;}
+ var sp=tb.getAttribute('data-spares')||'';
  var w=wanted(),ply=tb.getAttribute('data-ply'),n=0,i;
  for(i=0;i<64;i++){if(ds[i]!=='.'){n++;}}
+ var m=n+sp.length;
  if(scene!==PS){
   var cont=null;try{cont=world.children[1].children[0];}catch(e){}if(!cont){return;}
-  var ch=cont.children;if(ch.length!==66+n){return;}
-  var nodes=[];for(i=66;i<66+n;i++){nodes.push(ch[i]);}
+  /* no match (the pieces are not drawn while the 3D board is hidden): wait for a scene */
+  var ch=cont.children;if(ch.length!==66+m){return;}
+  var nodes=[];for(i=66;i<66+m;i++){nodes.push(ch[i]);}
   animJob=null;st.anim=false;asked=false;dragged=false;endDrag();
   PCont=cont;setup(scene,cont,nodes);PS=scene;
-  mapFrom(ds);ghosts(scene);PD=ds;reconcile(w,false);PW=w;lastPly=ply;refresh();return;}
- if(ds!==PD){
-  if(n===entries.length){animJob=null;st.anim=false;mapFrom(ds);ghosts(scene);reconcile(w,false);PW=w;}
-  PD=ds;lastPly=ply;refresh();return;}
+  mapFrom(ds,sp);ghosts(scene);PD=ds+sp;reconcile(w,false);PW=w;lastPly=ply;refresh();return;}
+ if(ds+sp!==PD){
+  if(m===entries.length){animJob=null;st.anim=false;mapFrom(ds,sp);ghosts(scene);reconcile(w,false);PW=w;}
+  PD=ds+sp;lastPly=ply;refresh();return;}
  if(w!==PW){
   var ok=(st.pieces()===PW)&&lastPly!==null&&ply!==null&&parseInt(ply,10)===parseInt(lastPly,10)+1;
   reconcile(w,ok);PW=w;refresh();}
@@ -2797,6 +2830,7 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
                                                        :arguments (list (first m) (second m))))))))
         (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
                 :data-scene (cs-scene-string (the board-3d placement))
+                :data-spares (the board-3d spares-string)
                 :data-ply (format nil "~d" (length (the-object tbl game moves)))
                 :style "border-collapse:collapse;touch-action:none;user-select:none;-webkit-user-select:none;"
           (dolist (r ranks)
@@ -3187,6 +3221,9 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
                               (alignment :rear (make-vector 0 1 0) :top (make-vector 0 0 1)))
              ;; a move sends no 3D pane: the page's script moves the pieces; redraw-3d
              ;; sets scene-placement only when the script cannot match the 2D board
-             :placement (or (the scene-placement) (cs-start-placement)))
+             :placement (or (the scene-placement) (cs-start-placement))
+             ;; the pieces go into the scene only while the 3D board is shown: a 2D or phone
+             ;; visitor's page stays as small as public-9's (in-house, public-11)
+             :pieces? (the show-3d-control value))
    (view3d-section :type 'base-html-div :inner-html (the view3d-html))
    (beat-section :type 'base-html-div :inner-html (the beat-html))))
