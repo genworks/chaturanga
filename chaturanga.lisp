@@ -2002,7 +2002,8 @@ for none of the missing pawns)."
                                (cs-kind-char p)
                                (char-downcase (cs-kind-char p)))))))))
 
-(defparameter *cs-btn* "padding:6px 14px;background:#2563eb;color:#fff;border-radius:6px;border:0;cursor:pointer;margin-right:8px")
+(defparameter *cs-btn* "padding:10px 16px;min-height:44px;font-size:15px;background:#2563eb;color:#fff;border-radius:8px;border:0;cursor:pointer;margin-right:8px"
+  "The page's buttons: 44 px tall at least, a finger's width on a phone.")
 
 (defvar *cs-names*
   (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t))
@@ -2026,6 +2027,44 @@ for none of the missing pawns)."
 
 (defparameter *cs-details-style*
   "margin:12px 0;border:1px solid #ddd;border-radius:8px;padding:10px 14px;background:#fff")
+
+(defparameter *cs-landing-css*
+  "#chess-hero{margin-bottom:8px}
+#chess-hero .chess-title{font-size:clamp(28px,7vw,40px);font-weight:800;color:#111827;line-height:1.1;margin:4px 0 6px}
+#chess-hero .chess-pitch{font-size:clamp(16px,4.2vw,19px);color:#374151;margin:0 0 6px;max-width:44rem}
+#chess-hero .chess-live{font-size:14px;color:#047857;margin:0 0 12px}
+#chess-hero .chess-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:14px 0}
+#chess-hero .chess-card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+#chess-hero .chess-card h2{font-size:20px;font-weight:700;color:#111827;margin:0 0 10px}
+#chess-hero .chess-note{font-size:14px;color:#4b5563;margin:10px 0 0}
+#chess-hero details summary{cursor:pointer;font-size:15px;color:#1d4ed8;padding:10px 0;min-height:44px;box-sizing:border-box}
+#chess-hero .chess-feature{margin:18px 0 8px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden}
+#chess-hero .chess-feature img{display:block;width:100%;height:auto}
+#chess-hero .chess-feature figcaption{padding:14px 16px;font-size:15px;color:#374151}
+@media (min-width:800px){#chess-hero .chess-feature{display:grid;grid-template-columns:3fr 2fr;align-items:center}#chess-hero .chess-feature figcaption{padding:20px 24px;font-size:16px}}
+#chess-hero .chess-free{font-size:14px;color:#4b5563;margin:12px 0 4px}
+#chess-hero select,#chess-hero input[type=text]{min-height:44px;font-size:16px}
+select,input[type=text],input[type=number]{min-height:44px;font-size:16px}
+details>summary{padding:10px 0;min-height:44px;box-sizing:border-box}"
+  "CSS for the landing (#chess-hero): two cards that stack on a phone, the 3D picture,
+type sized to the screen; and for the whole page, fields, menus and the sections' toggles
+44 px tall, fields with 16 px text (a phone does not zoom into them).")
+
+(defun cs-live-counts ()
+  "(values people tables): people seen at a table in the last 30 seconds (their page
+polls every 10), not the computer, and the tables they sit at."
+  (let ((people 0) (tables 0))
+    (cs-with-lock
+      (maphash (lambda (k tbl)
+                 (declare (ignore k))
+                 (let ((here (count-if (lambda (s)
+                                         (and (the-object s holder)
+                                              (not (the-object s computer-strength))
+                                              (null (the-object s (seat-state)))))
+                                       (list-elements (the-object tbl seats)))))
+                   (when (plusp here) (incf people here) (incf tables))))
+               *cs-tables*))
+    (values people tables)))
 
 (defun cs-int (x)
   "A square index from a page call: an integer, or digits in a string; anything else nil."
@@ -2639,10 +2678,13 @@ function look(){
 var seated=!!document.querySelector('.chess-seated');
 var s=document.getElementById('chess-setup');if(s){s.style.display=seated?'none':'';}
 var nb=document.getElementById('chess-namebox');if(nb){nb.style.display=seated?'none':'';}
+var hero=document.getElementById('chess-hero');if(hero){hero.style.display=seated?'none':'';}
 document.title=document.querySelector('.chess-myturn')?'Your move - Chess':'Chess';
 var n=document.querySelector('.chess-local-note');var b=document.querySelector('.chess-link-box');
 if(n&&b&&b.value){var h='';try{h=new URL(b.value).hostname;}catch(x){}n.style.display=(h==='localhost'||h==='127.0.0.1')?'':'none';}}
 function tick(){fill();look();}
+window.chessShow3d=function(){var c=document.querySelector('#chess-3d-opts input[type=checkbox]');if(c&&!c.checked){c.click();}
+var o=document.getElementById('chess-3d-opts');if(o&&o.scrollIntoView){o.scrollIntoView({behavior:'smooth',block:'start'});}};
 window.chessCopy=function(){var e=document.querySelector('.chess-link-box');if(!e){return;}
 e.select();if(navigator.clipboard){navigator.clipboard.writeText(e.value);}else{document.execCommand('copy');}};
 var lastBeat=null,still=0;
@@ -2707,7 +2749,9 @@ empty for no sky."
 (define-object app (datastar-mixin prompt-lab:web-app)
   :input-slots
   ((title "Chess")
-   (public-files (cs-sky-files))        ; the sky faces, shown to the browser by the lab's files door
+   ;; the skies and the landing's picture of the 3D board, shown to the browser by the lab's
+   ;; files door (at most 10 files and 8 MB a deployment: 9 files, about 3.05 MB)
+   (public-files (append (cs-sky-files) (list "chess-3d.jpg")))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -2803,45 +2847,67 @@ empty for no sky."
    (body
     (with-lhtml-string ()
       (:div :style "max-width:64rem;margin:0 auto;padding:8px 4px" :data-init (the datastar-stream-attribute)
-        (:h1 :class "text-3xl font-bold text-gray-900 mb-6" "Play a friend")
         (cs-exp-watch! self)
-        (:div :id "chess-namebox" :style "max-width:420px;margin-bottom:14px"
-          (str (the name-form)))
-        (:div :id "chess-setup" :style "margin-bottom:18px"
-          (:button :type "button" :style *cs-big-btn*
-                   :onclick (the (gdl-ajax-call :function-key :new-table))
-                   "New table")
-          (:div :style "margin-top:16px;max-width:420px;font-size:14px;color:#555"
-            (str (the join-form))
-            (:p :style "margin-top:8px"
-                (:button :type "button" :style *cs-btn*
-                         :onclick (the (gdl-ajax-call :function-key :sit-white))
-                         "Play White")
-                (:button :type "button" :style *cs-btn*
-                         :onclick (the (gdl-ajax-call :function-key :sit-black))
-                         "Play Black")
-                (:button :type "button" :style *cs-btn*
-                         :onclick (the (gdl-ajax-call :function-key :watch))
-                         "Watch"))))
+        (:style (str *cs-landing-css*))
+        ;; the landing: hidden by the page's script while this visitor holds a seat
+        (:div :id "chess-hero"
+          (:h1 :class "chess-title" "Chaturanga")
+          (:p :class "chess-pitch"
+              "Chess for two in your browser, with a life-size 3D board you can walk around in a VR headset.")
+          (multiple-value-bind (people tables) (cs-live-counts)
+            (when (plusp people)
+              (htm (:p :class "chess-live"
+                       (fmt "~d ~:*~[people~;person~:;people~] playing at ~d table~:p right now." people tables)))))
+          (:div :class "chess-cards"
+            (:div :class "chess-card"
+              (:h2 "Play a friend")
+              (:div :id "chess-namebox" (str (the name-form)))
+              (:div :id "chess-setup"
+                (:button :type "button" :style (concatenate 'string *cs-big-btn* ";margin-top:12px")
+                         :onclick (the (gdl-ajax-call :function-key :new-table))
+                         "New table")
+                (:p :class "chess-note" "You get a link to send. Your friend opens it and takes the other seat.")
+                (:details
+                  (:summary "Join a table by its name")
+                  (:div :style "font-size:14px;color:#555"
+                    (str (the join-form))
+                    (:p :style "margin-top:8px;display:flex;flex-wrap:wrap;gap:8px"
+                        (:button :type "button" :style *cs-btn*
+                                 :onclick (the (gdl-ajax-call :function-key :sit-white))
+                                 "Play White")
+                        (:button :type "button" :style *cs-btn*
+                                 :onclick (the (gdl-ajax-call :function-key :sit-black))
+                                 "Play Black")
+                        (:button :type "button" :style *cs-btn*
+                                 :onclick (the (gdl-ajax-call :function-key :watch))
+                                 "Watch"))))))
+            (:div :class "chess-card"
+              (:h2 "Play the computer")
+              (str (the computer-form))
+              (:p :style "margin-top:12px;display:flex;flex-wrap:wrap;gap:8px"
+                  (:button :type "button" :style *cs-btn*
+                           :onclick (the (gdl-ajax-call :function-key :play-white-vs-computer))
+                           "I play White")
+                  (:button :type "button" :style *cs-btn*
+                           :onclick (the (gdl-ajax-call :function-key :play-black-vs-computer))
+                           "I play Black"))
+              (:p :class "chess-note" "Easy, Medium or Hard, at a table of your own.")))
+          (:figure :class "chess-feature"
+            (:img :src (cs-amp (cs-sky-url "chess-3d.jpg")) :width "960" :height "568" :loading "lazy"
+                  :alt "The 3D board seen from White's side, life size, on a lawn in a park under a summer sky")
+            (:figcaption
+              (:strong "The 3D board.")
+              " Life size in a Meta Quest headset: stand at the board and walk around it, or play it at table-top size. Drag the pieces with a mouse or a headset's controller, under one of eight skies."
+              (:p :style "margin-top:10px"
+                  (:button :type "button" :style *cs-btn* :onclick "window.chessShow3d()"
+                           "Show the 3D board"))))
+          (:p :class "chess-free" "No ads. No account. No cookies on a normal visit. Nothing to install."))
         (str (the play-section div))
         (:div :style "margin:12px 0;max-width:420px" (str (the show-3d-form)))
         (str (the view3d-section div))
         (:div :id "chess-3d-wrap" (str (the view3d-card))
           (:div :id "chess-3d-error" :style "display:none;color:#b91c1c;font-size:13px;margin:-20px 0 16px 0")
           (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0"))
-        (:details :style *cs-details-style*
-          (:summary :style "cursor:pointer;font-weight:bold" "Play against the computer")
-          (:div :style "padding-top:10px;max-width:420px"
-            (:p :style "color:#555;font-size:14px;margin-bottom:8px"
-                "Uses the table named in the join field above (table-1 if empty), or your current table.")
-            (str (the computer-form))
-            (:p :style "margin-top:10px"
-                (:button :type "button" :style *cs-btn*
-                         :onclick (the (gdl-ajax-call :function-key :play-white-vs-computer))
-                         "Computer: I play White")
-                (:button :type "button" :style *cs-btn*
-                         :onclick (the (gdl-ajax-call :function-key :play-black-vs-computer))
-                         "Computer: I play Black"))))
         (:details :style *cs-details-style*
           (:summary :style "cursor:pointer;font-weight:bold" "Experiment: computer against computer")
           (:div :style "padding-top:10px"
@@ -2908,7 +2974,7 @@ empty for no sky."
       (:div :class "bg-white rounded-lg shadow-lg overflow-hidden mb-8"
         (:div :class "px-6 py-4 bg-gray-50 border-b border-gray-200"
           (str (the view3d-head-section div)))
-        (:div :class "p-6 relative" :style "height: 520px;"
+        (:div :class "p-6 relative" :style "height:min(520px,72vh);"
           (str (the viewport-area div))))))
    (name-form
     (with-form-string (:class "grid gap-6")
@@ -2951,7 +3017,7 @@ empty for no sky."
           (dolist (r ranks)
             (htm
              (:tr
-              (:td :style "width:min(22px,2.5vw);font-size:min(14px,2.5vw);text-align:center;color:#666" (fmt "~d" (1+ r)))
+              (:td :style "width:max(14px,min(22px,2.5vw));font-size:max(12px,min(14px,2.5vw));text-align:center;color:#666" (fmt "~d" (1+ r)))
               (dolist (f files)
                 (let* ((i (+ (* r 8) f))
                        (p (svref pl i))
@@ -3220,7 +3286,16 @@ empty for no sky."
    (sit-white () (the (join-table :white)))
    (play-computer (color)
      (the (register-name!))
-     (let ((name (cs-clean-name (the table-control value)))
+     ;; with a table named in the join field, or the visitor's own table, the game is there;
+     ;; with neither, a new table of its own (public-13: an empty field meant the shared
+     ;; "table-1", where a second visitor found the seat taken)
+     (let ((name (let ((raw (string-trim " " (or (the table-control value) ""))))
+                   (cond ((plusp (length raw)) (cs-clean-name raw))
+                         ((the my-table-name))
+                         (t (let ((fresh (loop for n = (cs-random-table-name)
+                                               unless (gethash n *cs-tables*) return n)))
+                              (the-object (the table-control) (set-slot! :value fresh))
+                              fresh)))))
            (strength (cs-strength (the strength-control value))))
        (when (and (the shared) (not (equal name (the my-table-name))))
          (the-object (the shared) (leave! (the visitor-id))))
