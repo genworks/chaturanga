@@ -2639,14 +2639,15 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
 (defparameter *cs-skies*
   '(("park-midday" "Park, midday" "0.585 0.67 0.36")
     ("park-golden-hour" "Park, golden hour" "0.384 0.393 0.213")
-    ("park-overcast" "Park, overcast" "0.425 0.569 0.27")
+    ("park-overcast" "Park, overcast" "0.459 0.615 0.292")
     ("mountains" "Mountain meadow" "0.401 0.499 0.27")
     ("ocean" "Headland over the sea" "0.523 0.548 0.364")
     ("lake-garden-morning" "Lake garden, morning" "0.352 0.45 0.286")
-    ("charbagh-garden" "Charbagh garden" "0.409 0.474 0.323")
+    ("charbagh-garden" "Charbagh garden" "0.458 0.531 0.362")
     ("canal-city" "Canal quay" "0.372 0.421 0.474"))
   "The skies of the 3D board: the set's name, its label in the menu, and the ground's
-diffuseColor measured from the set's own ground.  Each set is six 1024 px faces, uploaded
+diffuseColor measured from the set's own ground (two raised after the in-page look, where
+the page's lights made the plane read darker than the photo ground).  Each set is six 1024 px faces, uploaded
 as <set>-<face>.jpg; made by us with an open-weights model (FLUX.2 klein 4B, Apache-2.0).")
 
 (defparameter *cs-sky-faces* '("front" "back" "left" "right" "top" "bottom")
