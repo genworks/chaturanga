@@ -649,9 +649,11 @@
      :ok)
    (notify! ()
      ;; push: run each watching page's own copy step, then tell its stream.
-     ;; A page whose call signals an error is dropped; one dead page never stops the rest.
+     ;; A page whose call signals an error, or whose session has expired, is dropped; one
+     ;; dead page never stops the rest.
      (dolist (pg (copy-list (the watchers)))
-       (unless (ignore-errors (the-object pg (sync!)) (sheet-changed! pg) t)
+       (unless (and (not (ignore-errors (the-object pg (clear-now?))))
+                    (ignore-errors (the-object pg (sync!)) (sheet-changed! pg) t))
          (cs-with-lock (the (set-slot! :watchers (remove pg (the watchers))))))))
    ;; every state change goes through a wrapper that notifies after the lock is released
    (take! (visitor color) (prog1 (the (take-raw! visitor color)) (the (notify!))))
@@ -821,7 +823,8 @@ ones until there is room for ROOM more under the cap."
 (defun cs-notify-exp ()
   "Push: each watching page runs its own experiment copy step, then its stream is told."
   (dolist (pg (copy-list *cs-exp-watchers*))
-    (unless (ignore-errors (the-object pg (sync-exp!)) (sheet-changed! pg) t)
+    (unless (and (not (ignore-errors (the-object pg (clear-now?))))   ; an expired session's page goes too
+                 (ignore-errors (the-object pg (sync-exp!)) (sheet-changed! pg) t))
       (cs-with-lock (setf *cs-exp-watchers* (remove pg *cs-exp-watchers*))))))
 
 (defun cs-current-experiment () *cs-experiment*)
@@ -2998,6 +3001,13 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
    (update-scene-side! ()
      (let ((b (eq (the (my-color)) :black)))
        (unless (eq b (the scene-black?)) (the (set-slot! :scene-black? b)))))
+   (session-clean-up ()
+     ;; gwl calls this just before it clears an expired session: let go of this page, or
+     ;; the table's and the experiment's watcher lists keep it, and its 3D scene (5-7 MB
+     ;; with the 3D board shown), for as long as the server runs (in-house, public-11)
+     (ignore-errors (let ((tbl (the shared))) (when tbl (the-object tbl (unwatch! self)))))
+     (cs-with-lock (setf *cs-exp-watchers* (remove self *cs-exp-watchers*)))
+     nil)
    (redraw-3d ()
      ;; the page's script asks for this only when it cannot match the 3D pieces to the 2D board
      (the (set-slot! :scene-placement
