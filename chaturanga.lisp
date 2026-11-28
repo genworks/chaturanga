@@ -2558,18 +2558,43 @@ function xrStep(sess,t,f){
  var scene=v.browser.currentScene;if(!scene){return;}
  var world=null;try{world=scene.getNamedNode(v.opts.worldDef);}catch(e){}if(!world){return;}
  if(!document.getElementById('chess-3d-size')){return;}
- var dt=(lastT===null)?0:Math.min(0.1,Math.max(0,(t-lastT)/1000));lastT=t;
+ /* a dropped frame never becomes a long step (public-15b) */
+ var dt=(lastT===null)?0:Math.min(0.05,Math.max(0,(t-lastT)/1000));lastT=t;
  if(isTable()){hideXR();handleStep(sess,world);}
- else{if(walkStep(sess,f,world,dt)){lastWalk=t;}teleStep(sess,f,world);ringStep(f,t);}}
+ else{if(walkStep(sess,f,world,dt)){lastWalk=t;}teleStep(sess,f,world,t);seatStep(sess,world);boundStep(f,world);ringStep(f,t);}}
+/* public-15b, after Dave on the Quest 3: 'Park-sized board jumps around easily if you touch the
+   controllers ... it can jump into the distance or behind me'.  A grip brushed while holding the
+   controller aimed a teleport up to 20 m away, behind included, and its release jumped there.
+   Now: a teleport only after the grip has been held firmly for 0.3 s with its marker shown, its
+   aim kept within 3 m of the board's edge, and the player kept there too; A or X, or a press of
+   the thumbstick, takes the player back to the seat */
+var TELE_HOLD=300,EDGE=3;
+function bound(S){return S*2550+EDGE;}
+function worldScale(world){var s=world.scale;return s?s.x:0.001;}
+function clampToBoard(p,world){var w=world.translation,R=bound(worldScale(world));
+ return [Math.max(w.x-R,Math.min(w.x+R,p[0])),Math.max(w.z-R,Math.min(w.z+R,p[1]))];}
+function boundStep(f,world){var pose=f.getViewerPose(RS);if(!pose){return;}
+ var h=pose.transform.position,w=world.translation,R=bound(worldScale(world)),dx=0,dz=0;
+ if(h.x-w.x>R){dx=h.x-w.x-R;}else if(h.x-w.x<-R){dx=h.x-w.x+R;}
+ if(h.z-w.z>R){dz=h.z-w.z-R;}else if(h.z-w.z<-R){dz=h.z-w.z+R;}
+ if(dx||dz){world.translation=vec(w.x+dx,w.y,w.z+dz);st.bounded=(st.bounded||0)+1;}}
+var seatDown=false;st.reseats=0;
+function seatStep(sess,world){var ss=sess.inputSources||[],on=false;
+ for(var i=0;i<ss.length;i++){var b=ss[i].gamepad&&ss[i].gamepad.buttons;
+  if(b&&((b[4]&&b[4].pressed)||(b[3]&&b[3].pressed))){on=true;}}
+ if(on&&!seatDown){var h=document.getElementById('chess-3d-size');
+  var a=(h?(h.getAttribute('data-xr')||''):'').split(' ').filter(Boolean).map(Number);
+  if(a.length===4){world.translation=vec(0,a[1],a[2]);st.reseats++;tele=false;aim=null;}}
+ seatDown=on;}
 function walkStep(sess,f,world,dt){if(dt<=0){return;}
  var ss=sess.inputSources||[],src=null;
  for(var i=0;i<ss.length;i++){var g=ss[i].gamepad,ax=g&&g.axes;
-  if(ax&&(Math.abs(ax[2]||0)>0.15||Math.abs(ax[3]||0)>0.15)){src=ss[i];break;}}
+  if(ax&&(Math.abs(ax[2]||0)>0.25||Math.abs(ax[3]||0)>0.25)){src=ss[i];break;}}
  if(!src){return;}
  var pose=f.getViewerPose(RS);if(!pose){return;}var m=pose.transform.matrix;
  var fx=-m[8],fz=-m[10],fl=Math.sqrt(fx*fx+fz*fz),rx=m[0],rz=m[2],rl=Math.sqrt(rx*rx+rz*rz);
  if(fl<1e-6||rl<1e-6){return;}fx/=fl;fz/=fl;rx/=rl;rz/=rl;
- var a2=src.gamepad.axes[2]||0,a3=src.gamepad.axes[3]||0,k=1.4*dt;
+ var dz=function(a){return Math.abs(a)<0.25?0:a;},a2=dz(src.gamepad.axes[2]||0),a3=dz(src.gamepad.axes[3]||0),k=1.2*dt;
  var sx=(fx*-a3+rx*a2)*k,sz=(fz*-a3+rz*a2)*k;
  var w=world.translation;world.translation=vec(w.x-sx,w.y,w.z-sz);
  st.walked+=Math.sqrt(sx*sx+sz*sz);return true;}
@@ -2586,13 +2611,16 @@ function handleStep(sess,world){if(!held){return;}
 var tele=false,aim=null,lastWalk=null;
 function hideXR(){tele=false;aim=null;lastWalk=null;st.aim=null;st.ring=false;
  if(UI&&UI.aim){setSw(UI.aim.sw,false);}if(UI&&UI.ring){setSw(UI.ring.sw,false);}}
-function teleStep(sess,f,world){
+var teleT0=null;st.teleCancels=0;
+function teleStep(sess,f,world,t){
  var ss=sess.inputSources||[],src=null,i;
- for(i=0;i<ss.length;i++){var g=ss[i].gamepad;if(g&&g.buttons&&g.buttons[1]&&g.buttons[1].pressed){src=ss[i];break;}}
- if(src){tele=true;aim=null;var m=src.matrix;
-  if(m){var oy=m[13]+seatY,dy=-m[9];
-   if(dy<0){var tt=-oy/dy;if(tt>=0&&tt<20){aim=[m[12]-m[8]*tt,m[14]-m[10]*tt];}}}}
- else if(tele){tele=false;var p=aim;aim=null;
+ for(i=0;i<ss.length;i++){var g=ss[i].gamepad,b=g&&g.buttons&&g.buttons[1];
+  if(b&&b.pressed&&(b.value===undefined||b.value>=0.6)){src=ss[i];break;}}
+ if(src){if(!tele){teleT0=t;}tele=true;aim=null;var m=src.matrix;
+  if(m&&t-teleT0>=TELE_HOLD*0.5){var oy=m[13]+seatY,dy=-m[9];
+   if(dy<0){var tt=-oy/dy;if(tt>=0&&tt<20){aim=clampToBoard([m[12]-m[8]*tt,m[14]-m[10]*tt],world);}}}}
+ else if(tele){tele=false;var p=aim,held=t-(teleT0||t);aim=null;teleT0=null;
+  if(p&&held<TELE_HOLD){p=null;st.teleCancels++;}
   if(p){var pose=f.getViewerPose(RS);
    if(pose){var h=pose.transform.position,w=world.translation;
     world.translation=vec(w.x-(p[0]-h.x),w.y,w.z-(p[1]-h.z));st.teleports++;}}}
@@ -3091,7 +3119,7 @@ empty for no sky."
       (:p :class "text-sm text-gray-600"
           (str (if (the table-top?)
                    "Squares 6 cm, king 12.5 cm. In a WebXR headset (Meta Quest) press the headset button in the view: the board stands on a table 65 cm in front of you."
-                   "Squares 60 cm, king 1.25 m. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 1 m behind White's side and can walk around the board.")))))
+                   "Squares 60 cm, king 1.25 m. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 1 m behind White's side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat.")))))
    (view3d-card
     ;; the card's own frame, its heading a section so it follows the size menu
     (with-lhtml-string ()
