@@ -26,4 +26,4 @@
 ;; folder is also what a deploy sends: pl-deploy --files /projects/tmp-shots/chess-lab/sky-atlas
 ;; (one <set>-sky.jpg a set: a deployment carries at most 10 files and 8 MB)
 (net.aserve:publish-directory :prefix "/chaturanga-files/"
-                              :destination "/projects/tmp-shots/chess-lab/sky-atlas/")
+                              :destination "/projects/tmp-shots/chess-lab/sky-atlas-19/")

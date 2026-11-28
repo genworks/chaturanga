@@ -3068,6 +3068,20 @@ function skyBgsOff(scene,v){
   for(var i=0;i<scene.rootNodes.length;i++){walk(scene.rootNodes[i],0);}
   BGS.scene=scene;BGS.list=all;}
  var n=0;BGS.list.forEach(function(b){try{if(b.transparency!==1){b.transparency=1;}n++;}catch(e){}});return n;}
+/* public-19: a sky of kind space (data-sky's fifth word) has no ground; at life size the lawn
+   is made invisible and the board stands on a round stone platform, 7.6 m across (its corners
+   inside), its top flush with the squares' undersides; at table-top size the baize stays */
+var PF={scene:null,sw:null,on:null};st.platform=false;
+function platStep(scene,world,gnd,k){
+ var kind=k.split(' ').filter(Boolean)[4]||'',want=(kind==='space')&&!isTable();
+ if(PF.scene!==scene){PF.on=null;PF.scene=scene;PF.sw=null;
+  try{var t=scene.createNode('Transform'),sh=scene.createNode('Shape'),ap=scene.createNode('Appearance'),
+    m=scene.createNode('Material'),cy=scene.createNode('Cylinder'),sw=scene.createNode('Switch');
+   cy.radius=3800;cy.height=40;t.rotation=new X3D.SFRotation(1,0,0,Math.PI/2);t.translation=vec(0,0,-80);
+   m.diffuseColor=col(0.27,0.27,0.29);m.specularColor=col(0.12,0.12,0.12);ap.material=m;sh.appearance=ap;sh.geometry=cy;
+   t.children.push(sh);sw.whichChoice=-1;sw.children.push(t);world.children.push(sw);PF.sw=sw;}catch(e){rec(e);}}
+ if(want===PF.on){return;}PF.on=want;st.platform=want;
+ try{if(PF.sw){PF.sw.whichChoice=want?0:-1;}var gm=skyMat(gnd,0);if(gm){gm.transparency=want?1:0;}}catch(e){rec(e);}}
 function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
  var scene=v.browser.currentScene;if(!scene){return;}
  var h=document.getElementById('chess-3d-size');if(!h){return;}
@@ -3078,13 +3092,14 @@ function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
  st.skyBackgroundsOff=skyBgsOff(scene,v);
  var s=(xrOn()&&isTable())?10:1;var sc=G.tf.scale;if(!sc||sc.x!==s){G.tf.scale=vec(s,s,s);}
  var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'';
+ platStep(scene,world,gnd,k);
  if(scene===SKY.scene&&k===SKY.key){return;}
  if(scene!==SKY.scene){SKY.mat=skyMat(gnd,0);SKY.orig=null;
   if(SKY.mat){var c=SKY.mat.diffuseColor;SKY.orig=[c.r,c.g,c.b];}}
  var a=k.split(' ').filter(Boolean);
  SKY.scene=scene;SKY.key=k;st.sky='';
  G.aps.forEach(function(ap){ap.texture=null;});
- if(a.length===4){
+ if(a.length>=4){
   if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[1],+a[2],+a[3]);}
   skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k){return;}
    try{for(var i=0;i<6;i++){G.tex[i].url=new X3D.MFString(u[i]);G.aps[i].texture=G.tex[i];}st.sky=a[0];}catch(e){rec(e);}});}
@@ -3186,13 +3201,25 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
     ("ocean" "Headland over the sea" "0.523 0.548 0.364")
     ("lake-garden-morning" "Lake garden, morning" "0.352 0.45 0.286")
     ("charbagh-garden" "Charbagh garden" "0.458 0.531 0.362")
-    ("canal-city" "Canal quay" "0.372 0.421 0.474"))
-  "The skies of the 3D board: the set's name, its label in the menu, and the ground's
+    ("canal-city" "Canal quay" "0.372 0.421 0.474")
+    ;; public-19: space, a ship's bridge, Mars
+    ("deep-space" "Deep space" "0.2 0.2 0.22" :space)
+    ("orbit" "High orbit" "0.2 0.2 0.22" :space)
+    ("starship-bridge" "Starship bridge" "0.159 0.136 0.155" :indoor
+     "Sky based on artwork made with Grok (xAI).")
+    ("mars-dust-sky" "Mars, dusty sky" "0.45 0.365 0.303" nil
+     "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332).")
+    ("mars-violet-sky" "Mars, violet sky" "0.609 0.368 0.347" nil
+     "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332)."))
+  "The skies of the 3D board: the set's name, its label in the menu, the ground's
 diffuseColor measured from the set's own ground (two raised after the in-page look, where
-the page's lights made the plane read darker than the photo ground).  Each set is one file,
-<set>-sky.jpg: its six 1024 px faces in a 3 x 2 grid (front back left, then right top
-bottom), which the page's script cuts apart; one file a set because a deployment carries at
-most 10 files.  Made by us with an open-weights model (FLUX.2 klein 4B, Apache-2.0).")
+the page's lights made the plane read darker than the photo ground), then optionally its
+kind and its credit line.  Kind :space has no ground: at life size the lawn goes and the
+board stands on a round stone platform; :indoor colors the ground as the room's floor.  A
+credit line shows under the 3D board while a set made from someone else's image is chosen.
+Each set is one file, <set>-sky.jpg: its six 1024 px faces in a 3 x 2 grid (front back
+left, then right top bottom), which the page's script cuts apart.  Made by us with an
+open-weights model (FLUX.2 klein 4B, Apache-2.0); the seeded ones are credited.")
 
 (defparameter *cs-board-files* '("board-light.jpg" "board-dark.jpg" "board-border.jpg" "table-baize.jpg")
   "The 3D board's textures (public-16, from tmp-shots/chess-textures, tileable, 1024 px): maple
@@ -3225,13 +3252,18 @@ under an older lab), else the in-house folder."
         (format nil "/chaturanga-files/~a" name))))
 
 (defun cs-sky-data (key)
-  "The size heading's data-sky for sky KEY: the set's file's address then the ground's
-r g b, space-separated, & written as &amp; (the page writes attributes as they are);
-empty for no sky."
+  "The size heading's data-sky for sky KEY: the set's file's address, the ground's r g b,
+then its kind (space, indoor, or nothing), space-separated, & written as &amp; (the page
+writes attributes as they are); empty for no sky."
   (let ((s (assoc key *cs-skies* :test #'equal)))
     (if (null s)
         ""
-        (cs-amp (format nil "~a ~a" (cs-sky-url (format nil "~a-sky.jpg" (first s))) (third s))))))
+        (cs-amp (format nil "~a ~a~@[ ~(~a~)~]" (cs-sky-url (format nil "~a-sky.jpg" (first s))) (third s)
+                        (fourth s))))))
+
+(defun cs-sky-credit (key)
+  "The credit line of sky KEY, or nil."
+  (fifth (assoc key *cs-skies* :test #'equal)))
 
 (defun cs-amp (s)
   "S with each & written as &amp;."
@@ -3271,6 +3303,9 @@ empty for no sky."
    (beat-html (with-lhtml-string ()
                 (:span :style "display:none" :data-beat (format nil "~d" (the beat)))))
    (seen nil :settable)        ; copy of the shared table's state as this page last saw it
+   ;; public-19, the user's option B: a Watch opens as a watcher even in a browser that holds
+   ;; a seat at that table; the page then plays no part (my-color nil) until Take your seat here
+   (watch-only nil :settable)
    (selected nil :settable)
    (notice "" :settable)
    ;; the Games list (public-17): shown or not; what it last showed (cs-games-key), refreshed by
@@ -3422,6 +3457,8 @@ empty for no sky."
         (str (the play-section div))
         (str (the view3d-section div))
         (:div :id "chess-3d-wrap" (str (the view3d-card))
+          ;; the chosen sky's credit line, when it was made from someone else's image (public-19)
+          (str (the sky-credit-section div))
           (:div :id "chess-3d-error" :style "display:none;color:#b91c1c;font-size:13px;margin:-20px 0 16px 0")
           (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0"))
         (str (the info-section div))
@@ -3532,7 +3569,7 @@ empty for no sky."
            (pos (the-object tbl position-now))
            (pl (the-object pos placement))
            (me (the visitor-id))
-           (mover? (the-object tbl (may-move? me)))
+           (mover? (and (the (my-color)) (the-object tbl (may-move? me))))
            (my-moves (when mover? (the-object pos legal-moves)))
            (note (cond (mover? "")
                        ((null (the (my-color))) "You are only watching.")
@@ -3664,7 +3701,7 @@ empty for no sky."
                             :onclick (the (gdl-ajax-call :function-key :leave-seat))
                             "Leave seat")))
             (let ((free (find-if (lambda (x) (null (the-object x holder))) (list-elements (the-object tbl seats)))))
-              (when (and free (not (the (my-color))) me)
+              (when (and free (not (the (my-color))) me (not (the (held-here?))))
                 (htm (:button :type "button" :style *cs-btn*
                               :onclick (the (gdl-ajax-call :function-key :take-free))
                               (fmt "Take the free seat (~a)"
@@ -3745,8 +3782,15 @@ empty for no sky."
           (the seen)
           (with-lhtml-string ()
             (when mine (htm (:span :class "chess-seated" :style "display:none")))
-            (when (the-object tbl (may-move? me))
+            (when (and mine (the-object tbl (may-move? me)))
               (htm (:span :class "chess-myturn" :style "display:none")))
+            ;; option B: this browser holds a seat here, the page was opened to watch
+            (when (and (the watch-only) (the (held-here?)))
+              (htm (:div :class "chess-take-mine" :style "border:2px solid #2563eb;background:#eff6ff;border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap"
+                     (:span :style "font-weight:600" "You're playing this game.")
+                     (:button :type "button" :style *cs-btn*
+                              :onclick (the (gdl-ajax-call :function-key :take-my-seat))
+                              "Take your seat here"))))
             (when (and mine (the-object tbl waiting-for-opponent?))
               (htm
                (:div :style "border:3px solid #2563eb;background:#eff6ff;border-radius:12px;padding:16px;margin-bottom:16px"
@@ -3774,8 +3818,19 @@ empty for no sky."
    )
   :functions
   ((my-color ()
-     (let ((s (and (the shared) (the-object (the shared) (seat-of (the visitor-id))))))
+     ;; nil on a watch-only page, though its browser hold a seat here (public-19)
+     (let ((s (and (the shared) (not (the watch-only))
+                   (the-object (the shared) (seat-of (the visitor-id))))))
        (and s (the-object s color))))
+   (held-here? ()
+     ;; the browser's key holds a seat at this table, whatever the page shows
+     (and (the shared) (the visitor-id) (the-object (the shared) (seat-of (the visitor-id))) t))
+   (take-my-seat ()
+     ;; Take your seat here: a watch-only page in the player's own browser becomes the player's
+     (the (set-slot! :watch-only nil))
+     (the (set-slot! :selected nil))
+     (the (sync!))
+     nil)
    (sync! ()
      (let* ((tb (the shared))
             (snap (and tb (append (the-object tb (snapshot))
@@ -3827,7 +3882,9 @@ empty for no sky."
            (the (sync!))))
        nil))
    (arrive-by-link ()
-     ;; the opponent's link: arrive, then take the one free seat if there is exactly one
+     ;; the opponent's link: arrive, then take the one free seat if there is exactly one.  The
+     ;; table's own link opens as the player in a browser holding a seat here (public-19)
+     (the (set-slot! :watch-only nil))
      (the arrive)
      (let ((tbl (the shared)) (me (the visitor-id)))
        (when (and tbl me)
@@ -3840,6 +3897,7 @@ empty for no sky."
        nil))
    (new-table ()
      (the (register-name!))
+     (the (set-slot! :watch-only nil))
      (let ((me (the visitor-id)))
        (when me
          (let ((name (loop for n = (cs-random-table-name)
@@ -3855,7 +3913,7 @@ empty for no sky."
              (the (sync!)))))
        nil))
    (claim-seat ()
-     (when (and (the shared) (the visitor-id))
+     (when (and (the shared) (the visitor-id) (the (my-color)))
        (let ((r (the-object (the shared) (claim! (the visitor-id)))))
          (the (set-slot! :notice
                          (case r (:ok "") (:too-soon "The other player has not been away 5 minutes yet.")
@@ -3871,7 +3929,8 @@ empty for no sky."
    (join-table (color)
      (the (register-name!))
      (let ((name (cs-clean-name (the table-control value))))
-       (when (and (the shared) (not (equal name (the my-table-name))))
+       ;; sitting at another table frees the seat at the old one; watching never does
+       (when (and color (the shared) (not (equal name (the my-table-name))))
          (the-object (the shared) (leave! (the visitor-id))))
        (the (switch-table! name))
        (the (set-slot! :selected nil))
@@ -3882,13 +3941,15 @@ empty for no sky."
                 (the (set-slot! :notice
                                 (if (eq :taken (the-object tbl (take! (the visitor-id) color)))
                                     "That seat is taken." ""))))
-               (t (the-object tbl (leave! (the visitor-id)))
-                  (the (set-slot! :notice ""))))
+               ;; a Watch no longer frees the watcher's own seat here (public-19, option B)
+               (t (the (set-slot! :notice ""))))
+         (the (set-slot! :watch-only (null color)))
          (the (sync!)))
        nil))
    (sit-white () (the (join-table :white)))
    (play-computer (color)
      (the (register-name!))
+     (the (set-slot! :watch-only nil))
      ;; with a table named in the join field, or the visitor's own table, the game is there;
      ;; with neither, a new table of its own (public-13: an empty field meant the shared
      ;; "table-1", where a second visitor found the seat taken)
@@ -3989,6 +4050,7 @@ empty for no sky."
                  (the-object (the table-control) (set-slot! :value (cs-clean-name name)))
                  (the (switch-table! (cs-clean-name name)))
                  (the-object tbl (watch! self))
+                 (the (set-slot! :watch-only nil))
                  (if (eq :taken (the-object tbl (take! me (the-object (first free) color))))
                      (progn (the (set-slot! :games-message "That seat was just taken. You can still watch the game."))
                             (the (refresh-games!)))
@@ -3997,7 +4059,7 @@ empty for no sky."
                  (the (sync!)))))))
      nil)
    (leave-seat ()
-     (when (the shared)
+     (when (and (the shared) (the (my-color)))
        (the-object (the shared) (leave! (the visitor-id)))
        (the (set-slot! :selected nil))
        (the (sync!)))
@@ -4023,7 +4085,7 @@ empty for no sky."
    (play-move (from to)
      ;; a move chosen on the page (click-click or drag); the table checks legality and turn
      (let ((from (cs-int from)) (to (cs-int to)))
-       (when (and (the shared) from to (<= 0 from 63) (<= 0 to 63))
+       (when (and (the shared) (the (my-color)) from to (<= 0 from 63) (<= 0 to 63))
          (the (sync!))
          (let ((r (the-object (the shared) (play! (the visitor-id) from to))))
            (the (set-slot! :notice (if (eq r :ok) "" "Move refused.")))
@@ -4079,6 +4141,12 @@ empty for no sky."
                 :choice-plist (append (loop for s in *cs-skies* append (list (first s) (second s)))
                                       (list "off" "None (plain white)")))
    (view3d-head-section :type 'base-html-div :inner-html (the view3d-head-html))
+   (sky-credit-section :type 'base-html-div
+                       :inner-html (let ((c (cs-sky-credit (the sky-control value))))
+                                     (if c
+                                         (with-lhtml-string ()
+                                           (:p :id "chess-sky-credit" :style "font-size:12px;color:#6b7280;margin:-12px 0 14px" (str c)))
+                                         "")))
    (board-3d :type 'model
              ;; Black's edge is the near one: half a turn about the vertical.
              ;; scene-black? changes only when this page's colour does, never on a move.
