@@ -3160,7 +3160,13 @@ function linkFor(t){
 var q=new URLSearchParams(location.search);
 if(q.get('d')){return location.origin+'/prompt-lab/d/'+q.get('d')+'?d='+q.get('d')+'&table='+t;}
 if(q.get('session')){return location.origin+'/prompt-lab/app?session='+q.get('session')+'&table='+t;}
-return location.origin+location.pathname+'?table='+t;}
+return location.origin+'/chaturanga?'+(q.get('backend')?'backend='+encodeURIComponent(q.get('backend'))+'&':'')+'table='+t;}
+/* public-19b: at a table the address bar shows the table's share link, never the page's own
+   session address (which acts as this page); a reload or a copied address opens a new page
+   for the same table, and the seat follows the browser's key */
+function url(){var tb=document.querySelector('table.chess-board'),t=tb&&tb.getAttribute('data-table');
+if(!t||!history.replaceState){return;}var l=linkFor(t);
+if(location.href!==l){try{history.replaceState(history.state,'',l);}catch(x){}}}
 function fill(){var e=document.querySelector('.chess-link-box');if(!e){return;}
 var t=e.getAttribute('data-table');if(!t){return;}
 localStorage.setItem('chess-table',t);var l=linkFor(t);if(e.value!==l){e.value=l;}}
@@ -3172,7 +3178,7 @@ var hero=document.getElementById('chess-hero');if(hero){hero.style.display=seate
 document.title=document.querySelector('.chess-myturn')?'Your move - Chess':'Chess';
 var n=document.querySelector('.chess-local-note');var b=document.querySelector('.chess-link-box');
 if(n&&b&&b.value){var h='';try{h=new URL(b.value).hostname;}catch(x){}n.style.display=(h==='localhost'||h==='127.0.0.1')?'':'none';}}
-function tick(){fill();look();}
+function tick(){fill();look();url();}
 window.chessShow3d=function(){var c=document.querySelector('#chess-3d-opts input[type=checkbox]');if(c&&!c.checked){c.click();}
 var o=document.getElementById('chess-3d-opts');if(o&&o.scrollIntoView){o.scrollIntoView({behavior:'smooth',block:'start'});}};
 window.chessCopy=function(){var e=document.querySelector('.chess-link-box');if(!e){return;}
@@ -3294,7 +3300,9 @@ writes attributes as they are); empty for no sky."
         (str (the view-control form-control)))))
    ;; the headset sees the park set at life size: the model's own span in metres, grass on the floor
    (table-top? (equal (the xr-size-control value) "table"))
-   (visitor-id (let ((k (the key-control value))) (and (cs-valid-key? k) k)))   ; the key kept in the browser
+   ;; the key kept in the browser.  public-19b: a page keeps the first valid key it was sent
+   ;; (bound-key); a request from another browser naming this page cannot change who it is
+   (visitor-id (or (the bound-key) (let ((k (the key-control value))) (and (cs-valid-key? k) k))))
    (additional-header-content (string-append (call-next-method) (the datastar-head-content)
                                              "<style>#demo-busy-overlay{display:none !important}#chess-3d-opts input[type=checkbox]{width:18px;height:18px;appearance:auto}#chess-3d-wrap [id$='-reset-size']{right:auto !important;left:0.5rem !important}</style>"))
    (my-table-name nil :settable)
@@ -3306,6 +3314,7 @@ writes attributes as they are); empty for no sky."
    ;; public-19, the user's option B: a Watch opens as a watcher even in a browser that holds
    ;; a seat at that table; the page then plays no part (my-color nil) until Take your seat here
    (watch-only nil :settable)
+   (bound-key nil :settable)
    (selected nil :settable)
    (notice "" :settable)
    ;; the Games list (public-17): shown or not; what it last showed (cs-games-key), refreshed by
@@ -3485,7 +3494,10 @@ writes attributes as they are); empty for no sky."
             (str (the exp-live-section div))
             (str (the exp-log-section div))))
         ;; the page asks its own tree to look at the shared table every 1.5 s
-        (:div :style "display:none" (str (the key-control html-string)))
+        (:div :style "display:none" (str (the key-control html-string)) (str (the act-key-control html-string)))
+        ;; public-19b: the act-key field always holds this browser's key (sent with seat actions)
+        (:script (str (format nil "(function(){var id='~a';function f(){var e=document.getElementById(id),k='';try{k=localStorage.getItem('chess-visitor')||'';}catch(x){}if(e&&k&&e.value!==k){e.value=k;}}f();setInterval(f,500);})();"
+                              (symbol-name (the act-key-control id)))))
         (str (the beat-section div))
         (:script (str (let ((all (list (the key-control) (the name-control) (the table-control)))
                             (key (list (the key-control))))
@@ -3589,9 +3601,11 @@ writes attributes as they are); empty for no sky."
           (dolist (m my-moves)
             (htm (:button :type "button" :data-mv (format nil "~d-~d" (first m) (second m))
                           :onclick (the (gdl-ajax-call :function-key :play-move
-                                                       :arguments (list (first m) (second m))))))))
+                                                       :arguments (list (first m) (second m))
+                                                       :form-controls (list (the act-key-control))))))))
         (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
                 :data-watcher (if (the (my-color)) "" "1")
+                :data-table (or (the my-table-name) "")
                 :data-ply (format nil "~d" (length (the-object tbl game moves)))
                 :data-check (if hot-king (format nil "~d" hot-king) "")
                 :data-checkers (format nil "~{~d~^ ~}" checkers)
@@ -3694,11 +3708,11 @@ writes attributes as they are); empty for no sky."
             ;; a watcher sees none of the players' buttons (public-18c)
             (when (the (my-color))
               (htm (:button :type "button" :style *cs-btn*
-                            :onclick (the (gdl-ajax-call :function-key :new-game)) "New game")
+                            :onclick (the (gdl-ajax-call :function-key :new-game :form-controls (list (the act-key-control)))) "New game")
                    (:button :type "button" :style *cs-btn*
-                            :onclick (the (gdl-ajax-call :function-key :undo-move)) "Undo")
+                            :onclick (the (gdl-ajax-call :function-key :undo-move :form-controls (list (the act-key-control)))) "Undo")
                    (:button :type "button" :style *cs-btn*
-                            :onclick (the (gdl-ajax-call :function-key :leave-seat))
+                            :onclick (the (gdl-ajax-call :function-key :leave-seat :form-controls (list (the act-key-control))))
                             "Leave seat")))
             (let ((free (find-if (lambda (x) (null (the-object x holder))) (list-elements (the-object tbl seats)))))
               (when (and free (not (the (my-color))) me (not (the (held-here?))))
@@ -3711,7 +3725,7 @@ writes attributes as they are); empty for no sky."
                                                  (not (equal (the-object x holder) me))))
                                 (list-elements (the-object tbl seats))))
               (htm (:button :type "button" :style *cs-btn*
-                            :onclick (the (gdl-ajax-call :function-key :claim-seat))
+                            :onclick (the (gdl-ajax-call :function-key :claim-seat :form-controls (list (the act-key-control))))
                             "Claim the empty seat"))))
         (:div :style "font-weight:bold;margin-top:12px" "Moves")
         (:div :style "max-height:320px;overflow:auto;min-width:200px"
@@ -3789,7 +3803,7 @@ writes attributes as they are); empty for no sky."
               (htm (:div :class "chess-take-mine" :style "border:2px solid #2563eb;background:#eff6ff;border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap"
                      (:span :style "font-weight:600" "You're playing this game.")
                      (:button :type "button" :style *cs-btn*
-                              :onclick (the (gdl-ajax-call :function-key :take-my-seat))
+                              :onclick (the (gdl-ajax-call :function-key :take-my-seat :form-controls (list (the act-key-control))))
                               "Take your seat here"))))
             (when (and mine (the-object tbl waiting-for-opponent?))
               (htm
@@ -3825,11 +3839,19 @@ writes attributes as they are); empty for no sky."
    (held-here? ()
      ;; the browser's key holds a seat at this table, whatever the page shows
      (and (the shared) (the visitor-id) (the-object (the shared) (seat-of (the visitor-id))) t))
+   (act-ok? ()
+     ;; public-19b: this request carried the page's own browser key in act-key-control, which is
+     ;; then cleared, so each seat action needs the key again.  The session address alone (the
+     ;; page's iid, in its URL and in every request it makes) no longer acts as the player
+     (let ((k (the act-key-control value)))
+       (the-object (the act-key-control) (set-slot! :value ""))
+       (and (stringp k) (the visitor-id) (string= k (the visitor-id)))))
    (take-my-seat ()
      ;; Take your seat here: a watch-only page in the player's own browser becomes the player's
-     (the (set-slot! :watch-only nil))
-     (the (set-slot! :selected nil))
-     (the (sync!))
+     (when (the (act-ok?))
+       (the (set-slot! :watch-only nil))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
      nil)
    (sync! ()
      (let* ((tb (the shared))
@@ -3866,12 +3888,21 @@ writes attributes as they are); empty for no sky."
          (let ((n (subseq n 0 (min 24 (length n)))))
            (unless (equal n (gethash me *cs-names*))
              (cs-remember-name me n))))))
+   (key-ok? ()
+     ;; public-19b: the first valid key binds the page; a different key later (another browser
+     ;; sending this page's iid with its own key) is put back and its request refused
+     (let ((k (the key-control value)) (b (the bound-key)))
+       (cond ((null b) (when (cs-valid-key? k) (the (set-slot! :bound-key k))) t)
+             ((equal k b) t)
+             (t (the-object (the key-control) (set-slot! :value b)) nil))))
    (arrive ()
-     (the (register-name!))
-     ;; called by the page's script once the key and the table name are in their controls
-     (let ((raw (string-trim " " (or (the table-control value) "")))
-           (me (the visitor-id)))
-       (when (and me (plusp (length raw)))
+     ;; called by the page's script once the key and the table name are in their controls;
+     ;; refused when the key is not this page's own (public-19b)
+     (let* ((ok (the (key-ok?)))
+            (raw (string-trim " " (or (the table-control value) "")))
+            (me (the visitor-id)))
+       (when ok (the (register-name!)))
+       (when (and ok me (plusp (length raw)))
          (the (switch-table! (cs-clean-name raw)))
          (let ((tbl (the shared)))
            (the-object tbl (watch! self))
@@ -3884,16 +3915,18 @@ writes attributes as they are); empty for no sky."
    (arrive-by-link ()
      ;; the opponent's link: arrive, then take the one free seat if there is exactly one.  The
      ;; table's own link opens as the player in a browser holding a seat here (public-19)
-     (the (set-slot! :watch-only nil))
-     (the arrive)
-     (let ((tbl (the shared)) (me (the visitor-id)))
-       (when (and tbl me)
-         (let ((free (remove-if (lambda (x) (the-object x holder)) (list-elements (the-object tbl seats)))))
-           (when (and (= 1 (length free))
-                      (null (the-object tbl (computer-seat)))
-                      (null (the-object tbl (seat-of me))))
-             (the-object tbl (take! me (the-object (first free) color)))
-             (the (sync!)))))
+     (let ((ok (the (key-ok?))))
+       (when ok
+         (the (set-slot! :watch-only nil))
+         (the arrive)
+         (let ((tbl (the shared)) (me (the visitor-id)))
+           (when (and tbl me)
+             (let ((free (remove-if (lambda (x) (the-object x holder)) (list-elements (the-object tbl seats)))))
+               (when (and (= 1 (length free))
+                          (null (the-object tbl (computer-seat)))
+                          (null (the-object tbl (seat-of me))))
+                 (the-object tbl (take! me (the-object (first free) color)))
+                 (the (sync!)))))))
        nil))
    (new-table ()
      (the (register-name!))
@@ -3913,7 +3946,7 @@ writes attributes as they are); empty for no sky."
              (the (sync!)))))
        nil))
    (claim-seat ()
-     (when (and (the shared) (the visitor-id) (the (my-color)))
+     (when (and (the shared) (the visitor-id) (the (act-ok?)) (the (my-color)))
        (let ((r (the-object (the shared) (claim! (the visitor-id)))))
          (the (set-slot! :notice
                          (case r (:ok "") (:too-soon "The other player has not been away 5 minutes yet.")
@@ -4059,7 +4092,7 @@ writes attributes as they are); empty for no sky."
                  (the (sync!)))))))
      nil)
    (leave-seat ()
-     (when (and (the shared) (the (my-color)))
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
        (the-object (the shared) (leave! (the visitor-id)))
        (the (set-slot! :selected nil))
        (the (sync!)))
@@ -4085,7 +4118,7 @@ writes attributes as they are); empty for no sky."
    (play-move (from to)
      ;; a move chosen on the page (click-click or drag); the table checks legality and turn
      (let ((from (cs-int from)) (to (cs-int to)))
-       (when (and (the shared) (the (my-color)) from to (<= 0 from 63) (<= 0 to 63))
+       (when (and (the shared) (the (act-ok?)) (the (my-color)) from to (<= 0 from 63) (<= 0 to 63))
          (the (sync!))
          (let ((r (the-object (the shared) (play! (the visitor-id) from to))))
            (the (set-slot! :notice (if (eq r :ok) "" "Move refused.")))
@@ -4095,15 +4128,18 @@ writes attributes as they are); empty for no sky."
    ;; New game and Undo are for the two seated players only: a watcher (anyone on the Games
    ;; list) could otherwise wipe or take back moves in another person's game (public-18c)
    (new-game ()
-     (when (and (the shared) (the (my-color)))
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
        (the-object (the shared) (new-game!)) (the (set-slot! :selected nil)) (the (sync!)))
      nil)
    (undo-move ()
-     (when (and (the shared) (the (my-color)))
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
        (the-object (the shared) (undo!)) (the (set-slot! :selected nil)) (the (sync!)))
      nil))
   :objects
-  ((key-control :type 'text-form-control
+  (;; public-19b: the browser's key again, sent with every seat action and used once.  A request
+   ;; that names a page's iid without its browser's key acts as nobody (act-ok? below)
+   (act-key-control :type 'text-form-control :default "" :domain :string)
+   (key-control :type 'text-form-control
                 :default "" :domain :string :ajax-submit-on-change? t)
    (name-control :type 'text-form-control
                  :default "" :domain :string :ajax-submit-on-change? t)
