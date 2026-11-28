@@ -2184,7 +2184,10 @@ look();
 (defparameter *cs-3d-js* "(function(){
 var SQ=600,KEY='chess3d',VPID=null;
 var st=window.chess3d={proxies:[],selected:null,markers:[],hover:null,drag:null,anim:false,redraws:0,ghost:false,ghostKinds:0,
- lastError:sessionStorage.getItem('chess-3d-error')||''};
+ lastError:'',earlierError:sessionStorage.getItem('chess-3d-error')||''};
+/* public-15c: the red line shows this page's errors only.  One kept from an earlier page of the same
+   tab (sessionStorage) is shown in the diagnostics as that; on the Quest 3 a public-14 error, kept
+   that way, read as public-15's own */
 function showErr(){var e=document.getElementById('chess-3d-error');if(!e){return;}
  if(st.lastError){e.textContent='Last 3D error: '+st.lastError;e.style.display='';}else{e.textContent='';e.style.display='none';}}
 function rec(x){var m=(x&&x.message)?x.message:String(x),sk=(x&&x.stack)?String(x.stack):'';
@@ -2510,7 +2513,9 @@ function diagTick(){var d=document.getElementById('chess-3d-diag');if(!d||!d.ope
   'WebGL: '+ver+' on '+ren,'X_ITE: '+xv+', shading '+sh,
   'lighting: '+st.lightMode+', '+st.lightsOn+' of '+st.lights+' lights on, headlight '+(st.headlight?'on':'off')+', texture guard '+st.texGenGuard+' ('+st.texGenSkips+' skipped)',
   'sky: '+(st.sky?st.sky.split('/').pop():'none')+', Backgrounds turned off '+(st.skyBackgroundsOff||0)+', foveation '+st.foveation,
-  'last 3D error: '+(st.lastError||'none')+(st.errors?' ('+st.errors+' times, first at '+(st.errorTimes||[]).slice(0,6).join(', ')+' s)':''),
+  'last 3D error on this page: '+(st.lastError||'none')+(st.errors?' ('+st.errors+' times, at '+(st.errorTimes||[]).slice(0,6).join(', ')+' s after load)':''),
+  'its stack: '+(st.lastStack?st.lastStack.split(String.fromCharCode(10)).slice(0,8).join(' / '):'none'),
+  'an earlier page of this tab kept: '+(st.earlierError||'nothing'),
   'console ('+st.log.length+'):'].concat(st.log.length?st.log:['(nothing)']);
  var t=lines.join(String.fromCharCode(10));if(o.textContent!==t){o.textContent=t;}}
 function navTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
@@ -2548,8 +2553,13 @@ function isTable(){var h=document.getElementById('chess-3d-size');
 function xrFrame(sess,t,f){try{fpsCount(sess,t);}catch(e){rec(e);}
  /* foveation on the layer the session actually draws into (public-15: the layer's constructor,
     wrapped, was never called on the Quest; foveation read null) */
- try{var bl=sess.renderState&&sess.renderState.baseLayer;if(bl&&!bl.chess3dFov){bl.chess3dFov=true;
-   if('fixedFoveation' in bl){bl.fixedFoveation=1;st.foveation=bl.fixedFoveation;}else{st.foveation='none';}}}catch(e){st.foveation='error';}
+ try{var rs=sess.renderState||{},all=[];if(rs.baseLayer){all.push(['baseLayer',rs.baseLayer]);}
+   (rs.layers||[]).forEach(function(l,i){all.push(['layers['+i+']',l]);});
+   if(!sess.chess3dFov||sess.chess3dFov!==all.length){sess.chess3dFov=all.length;var seen=[];
+    all.forEach(function(p){var l=p[1],n=(l&&l.constructor&&l.constructor.name)||'?';
+     if(l&&('fixedFoveation' in l)){try{l.fixedFoveation=1;}catch(e){}seen.push(p[0]+' '+n+' '+l.fixedFoveation);}
+     else{seen.push(p[0]+' '+n+' no field');}});
+    st.foveation=seen.length?seen.join('; '):'no layer';}}catch(e){st.foveation='error: '+(e&&e.message);}
  if(xrBad===sess){return;}
  try{xrStep(sess,t,f);}catch(e){xrBad=sess;rec(e);}}
 function xrStep(sess,t,f){
