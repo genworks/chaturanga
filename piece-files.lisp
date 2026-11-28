@@ -9,13 +9,13 @@
 ;;;   (load "/projects/gw/chaturanga/piece-files.lisp")
 ;;;   (chaturanga::cs-write-piece-files)
 ;;;
-;;; then deploy with the folder (pl-deploy --files /projects/tmp-shots/chess-lab/sky-atlas-19 from
-;;; public-19; sky-atlas before it).
+;;; then deploy with the folder (pl-deploy --files /projects/tmp-shots/chess-lab/sky-atlas-21 from
+;;; public-21; sky-atlas-19 for 19 to 20, sky-atlas before them).
 ;;; Not part of the deployed file: it writes to the host's disk.
 
 (in-package :chaturanga)
 
-(defun cs-write-piece-files (&optional (dir "/projects/tmp-shots/chess-lab/sky-atlas-19/"))
+(defun cs-write-piece-files (&optional (dir "/projects/tmp-shots/chess-lab/sky-atlas-21/"))
   "Write (cs-piece-json DETAIL) to each of *cs-piece-files* under DIR; a list of (name characters)."
   (loop for (detail . name) in *cs-piece-files*
         collect (let ((text (cs-piece-json detail)))
@@ -24,7 +24,7 @@
                     (write-string text o))
                   (list name (length text)))))
 
-(defun cs-check-piece-files (&optional (dir "/projects/tmp-shots/chess-lab/sky-atlas-19/"))
+(defun cs-check-piece-files (&optional (dir "/projects/tmp-shots/chess-lab/sky-atlas-21/"))
   "T when each of *cs-piece-files* under DIR is what cs-piece-json writes now; else the names
 that differ or are missing (a deploy must not carry meshes older than its file)."
   (let ((bad (loop for (detail . name) in *cs-piece-files*

@@ -2043,6 +2043,10 @@ player, beside Watch (Dave, 2026-11-28: 'Also open seats').")
 (the table itself is kept 24 hours, so a link to it still works).")
 (defparameter *cs-games-finished-seconds* (* 10 60)
   "Integer. A finished game stays on the list this long after its last move.")
+(defvar *cs-board-heals* 0
+  "How many times a page's board was re-synced because its move buttons disagreed with the
+table (public-21's heal-board!); for the diagnostics.")
+
 (defparameter *cs-3d-watcher-cap* 100
   "Integer. Watchers of one table who may have its 3D board: each is a 3D page on the server
 (about 0.5 MB on the server since public-18, when the page builds its own pieces; 11.7 MB
@@ -2241,6 +2245,135 @@ look();
 (defparameter *cs-speaker-off*
   "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 5 6 9H2v6h4l5 4z\" fill=\"currentColor\"/><path d=\"m16 9 6 6\"/><path d=\"m22 9-6 6\"/></svg>"
   "The speaker button's icon with the sound off.")
+
+(defparameter *cs-sky-thumbs* "sky-thumbs.jpg"
+  "One strip of the skies' thumbnails (public-21), 160 x 100 px each in *cs-skies* order (the
+passthrough choice has none), for the menu's sky tiles; shown at 96 x 60.")
+
+(defparameter *cs-menu-icon*
+  "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g fill=\"currentColor\"><rect x=\"3\" y=\"5\" width=\"4.5\" height=\"3\"/><rect x=\"12\" y=\"5\" width=\"4.5\" height=\"3\"/><rect x=\"7.5\" y=\"10.5\" width=\"4.5\" height=\"3\"/><rect x=\"16.5\" y=\"10.5\" width=\"4.5\" height=\"3\"/><rect x=\"3\" y=\"16\" width=\"4.5\" height=\"3\"/><rect x=\"12\" y=\"16\" width=\"4.5\" height=\"3\"/></g><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"3\"/><rect x=\"3\" y=\"10.5\" width=\"18\" height=\"3\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"3\"/></g></svg>"
+  "The menu button's icon (public-21): three ranks of a board, which also read as a menu's bars.")
+
+(defparameter *cs-layout-css*
+  "#chess-bar{display:flex;align-items:center;gap:8px;padding:8px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;margin:8px 0;position:sticky;top:0;z-index:30}
+.chess-icon{width:44px;height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#374151;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
+#chess-status{flex:1;min-width:0;line-height:1.3}
+#chess-status .chess-status-main{font-weight:700;margin-right:6px}
+#chess-status .chess-status-sub{color:#4b5563;margin-right:6px}
+.chess-check-note{display:inline-block;background:#dc2626;color:#fff;font-weight:700;padding:1px 10px;border-radius:999px;font-size:14px;line-height:1.5}
+.chess-seg{display:inline-flex;border:1px solid #d1d5db;border-radius:10px;overflow:hidden;flex:none}
+.chess-seg button{min-height:44px;min-width:52px;border:0;background:#fff;font:inherit;cursor:pointer;padding:0 10px}
+.chess-seg button.on,.chess-row button.on{background:#1f2937;color:#fff}
+.chess-offscreen{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+#chess-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#chess-main{min-width:0}
+#chess-menu{position:fixed;top:0;bottom:0;left:0;width:min(86vw,360px);background:#fff;z-index:50;transform:translateX(-105%);transition:transform .2s;overflow:auto;padding:10px;box-shadow:4px 0 20px rgba(0,0,0,.15)}
+body.chess-menu-open #chess-menu{transform:none}
+#chess-scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:40}
+body.chess-menu-open #chess-scrim{display:block}
+@media (min-width:900px){#chess-layout{grid-template-columns:minmax(0,1fr) 320px;align-items:start}#chess-menu{position:sticky;top:76px;transform:none;width:auto;box-shadow:none;border:1px solid #e5e7eb;border-radius:12px;max-height:calc(100vh - 88px);z-index:1}#chess-menu-btn{display:none}#chess-scrim{display:none !important}}
+.chess-group{border-bottom:1px solid #e5e7eb;padding:4px 0}
+.chess-group>summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.chess-row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.chess-row button{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #d1d5db;background:#fff;font:inherit;cursor:pointer}
+.chess-label{font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px}
+.chess-tiles{display:grid;grid-template-columns:repeat(auto-fill,96px);gap:6px;margin:4px 0 8px}
+.chess-tiles button{width:96px;height:60px;border-radius:8px;border:2px solid transparent;position:relative;cursor:pointer;padding:0;color:#fff;font-size:12px;text-align:left;background-size:1248px 60px;background-repeat:no-repeat}
+.chess-tiles button span{position:absolute;left:4px;right:2px;bottom:2px;text-shadow:0 0 3px #000,0 0 2px #000;line-height:1.1}
+.chess-tiles button.on{border-color:#2563eb;box-shadow:0 0 0 2px #2563eb}
+.chess-moves-list td{padding:1px 10px 1px 0;font:13px ui-monospace,monospace}.chess-mn{color:#6b7280}
+.chess-under p{margin:4px 0}
+.chess-note{font-size:13px;color:#6b7280}
+body:not(.chess-at) .chess-at-table{display:none}
+body:not(.chess-3don) .chess-3d-only{display:none}"
+  "The page's layout (public-21): the bar, the board column and the menu, a drawer under 900 px.")
+
+;;; public-21: the menu, the bar and their buttons, in Parenscript.  Buttons with data-pick-for
+;;; set the (hidden) menu they name and send its change, as a person choosing would; data-pick-
+;;; check sets the 3D switch.  Every 400 ms the page's state shows on them (aria-pressed), and the
+;;; body's classes say whether it is at a table (chess-at) and whether 3D is on (chess-3don).
+;;; New game asks once: the first press arms it for 4 s.
+(defparameter *cs-menu-js*
+  (ps:ps*
+   '((lambda ()
+       (defun q (s) (ps:chain document (query-selector s)))
+       (defun qa (s) (ps:chain document (query-selector-all s)))
+       (defun cb3d () (q "#chess-3d-opts input[type=checkbox]"))
+       (defun is-open () (ps:chain document body class-list (contains "chess-menu-open")))
+       (defun set-open (on)
+         (ps:chain document body class-list (toggle "chess-menu-open" on))
+         (let ((b (q "#chess-menu-btn")))
+           (when b (ps:chain b (set-attribute "aria-expanded" (if on "true" "false"))))))
+       (defun press (b on)
+         (ps:chain b class-list (toggle "on" on))
+         (ps:chain b (set-attribute "aria-pressed" (if on "true" "false"))))
+       (ps:chain document
+                 (add-event-listener
+                  "click"
+                  (lambda (e)
+                    (let ((el (ps:@ e target)))
+                      (when (and el (ps:@ el closest))
+                        (let ((mb (ps:chain el (closest "#chess-menu-btn")))
+                              (sc (ps:chain el (closest "#chess-scrim")))
+                              (pk (ps:chain el (closest "[data-pick-for]")))
+                              (pc (ps:chain el (closest "[data-pick-check]"))))
+                          (cond (mb (set-open (not (is-open))))
+                                (sc (set-open false))
+                                (pk (let ((s (q (ps:chain pk (get-attribute "data-pick-for"))))
+                                          (v (ps:chain pk (get-attribute "data-pick-value"))))
+                                      (when (and s (not (= (ps:@ s value) v)))
+                                        (setf (ps:@ s value) v)
+                                        (ps:chain s (dispatch-event (ps:new (-event "change" (ps:create :bubbles t))))))))
+                                (pc (let ((c (cb3d)) (want (= (ps:chain pc (get-attribute "data-pick-check")) "1")))
+                                      (when (and c (not (= (ps:@ c checked) want)))
+                                        (ps:chain c (click))))))))))))
+       (ps:chain document
+                 (add-event-listener "keydown"
+                                     (lambda (e) (when (and (= (ps:@ e key) "Escape") (is-open)) (set-open false)))))
+       (defun sync ()
+         (let ((c (cb3d)) (h (q "#chess-3d-size")))
+           (ps:chain document body class-list (toggle "chess-at" (not (not (q "table.chess-board")))))
+           (ps:chain document body class-list (toggle "chess-3don" (not (not (and c (ps:@ c checked))))))
+           (ps:chain (qa "[data-pick-for]")
+                     (for-each (lambda (b)
+                                 (let ((s (q (ps:chain b (get-attribute "data-pick-for")))))
+                                   (press b (not (not (and s (= (ps:@ s value) (ps:chain b (get-attribute "data-pick-value")))))))))))
+           (ps:chain (qa "[data-pick-check]")
+                     (for-each (lambda (b)
+                                 (press b (not (not (and c (= (ps:@ c checked) (= (ps:chain b (get-attribute "data-pick-check")) "1")))))))))
+           (let ((cam (if h (ps:chain h (get-attribute "data-camera")) "")))
+             (ps:chain (qa "button[data-camera]")
+                       (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-camera")) cam))))))))
+       (sync)
+       (set-interval sync 400)
+       ;; Copy the table link: the table's own share link, as the waiting player's box gives it
+       (setf (ps:@ window chess-copy-link)
+             (lambda (btn)
+               (let* ((tb (q "table.chess-board"))
+                      (tn (and tb (ps:chain tb (get-attribute "data-table"))))
+                      (l (and tn (ps:@ window chess-link-for) (ps:chain window (chess-link-for tn)))))
+                 (when l
+                   (ps:try (ps:chain navigator clipboard (write-text l)) (:catch (x) nil))
+                   (when btn
+                     (let ((old (ps:@ btn text-content)))
+                       (setf (ps:@ btn text-content) "Copied")
+                       (set-timeout (lambda () (setf (ps:@ btn text-content) old)) 2000)))))))
+       ;; Start page: the app's own address, not this table (and not back here on return)
+       (setf (ps:@ window chess-home)
+             (lambda ()
+               (ps:try (ps:chain local-storage (remove-item "chess-table")) (:catch (x) nil))
+               (let ((l (if (ps:@ window chess-link-for) (ps:chain window (chess-link-for "x")) "")))
+                 (setf (ps:@ location href) (ps:chain l (replace (ps:regex "/[?&]table=x$/") ""))))))
+       ;; the first press arms a button (New game) for 4 s; the second goes ahead
+       (setf (ps:@ window chess-arm)
+             (lambda (btn label)
+               (if (= (ps:@ btn dataset armed) "1")
+                   (progn (setf (ps:@ btn dataset armed) "") t)
+                   (let ((old (ps:@ btn text-content)))
+                     (setf (ps:@ btn dataset armed) "1" (ps:@ btn text-content) label)
+                     (set-timeout (lambda () (setf (ps:@ btn dataset armed) "" (ps:@ btn text-content) old)) 4000)
+                     false)))))))
+  "The menu, the bar and their buttons (public-21), written in Parenscript.")
 
 (defparameter *cs-cue-js*
   (ps:ps*
@@ -3205,6 +3338,7 @@ var q=new URLSearchParams(location.search);
 if(q.get('d')){return location.origin+'/prompt-lab/d/'+q.get('d')+'?d='+q.get('d')+'&table='+t;}
 if(q.get('session')){return location.origin+'/prompt-lab/app?session='+q.get('session')+'&table='+t;}
 return location.origin+'/chaturanga?'+(q.get('backend')?'backend='+encodeURIComponent(q.get('backend'))+'&':'')+'table='+t;}
+window.chessLinkFor=linkFor;
 /* public-19b: at a table the address bar shows the table's share link, never the page's own
    session address (which acts as this page); a reload or a copied address opens a new page
    for the same table, and the seat follows the browser's key */
@@ -3331,7 +3465,7 @@ writes attributes as they are); empty for no sky."
    ;; the skies, the landing's picture of the 3D board, the board's textures and the pieces'
    ;; meshes, shown to the browser by the lab's files door (at most 24 files and 10 MB a
    ;; deployment: 15 files, about 4.68 MB)
-   (public-files (append (cs-sky-files) (list "chess-3d.jpg") *cs-board-files* (mapcar #'cdr *cs-piece-files*)))
+   (public-files (append (cs-sky-files) (list "chess-3d.jpg" *cs-sky-thumbs*) *cs-board-files* (mapcar #'cdr *cs-piece-files*)))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -3342,11 +3476,9 @@ writes attributes as they are); empty for no sky."
    (use-svgpanzoom? nil)
    ;; the pane keeps the View menu but not the Shaded | Wireframe | Hidden line toggle:
    ;; those switch the pane off X_ITE, where the board's script and the headset cannot follow
-   (viewport-toolbar-html
-    (with-lhtml-string ()
-      (:div :class "absolute left-1 top-1 z-10 flex items-center rounded bg-white/80 px-2 py-0.5 text-xs shadow backdrop-blur select-none"
-        (:span :class "text-gray-600" "View")
-        (str (the view-control form-control)))))
+   ;; public-21: no View select in the viewport (a native select over the canvas closed before
+   ;; a pick on some devices); the menu's Camera buttons choose the view
+   (viewport-toolbar-html "")
    ;; the headset sees the park set at life size: the model's own span in metres, grass on the floor
    (table-top? (equal (the xr-size-control value) "table"))
    ;; public-20: half life size, for a real room in passthrough (30 cm squares, a 2.4 m board)
@@ -3366,6 +3498,7 @@ writes attributes as they are); empty for no sky."
    ;; public-19, the user's option B: a Watch opens as a watcher even in a browser that holds
    ;; a seat at that table; the page then plays no part (my-color nil) until Take your seat here
    (watch-only nil :settable)
+   (camera "default" :settable)   ; public-21: the menu's Camera choice
    (bound-key nil :settable)
    (selected nil :settable)
    (notice "" :settable)
@@ -3501,35 +3634,89 @@ writes attributes as they are); empty for no sky."
               (:span :style "font-size:14px;color:#4b5563;margin-left:4px" "watch any game, or take an open seat"))
           (:p :class "chess-free" "No ads. No account. No cookies on a normal visit. Nothing to install."))
         (str (the games-section div))
-        ;; one board area (public-16): the switch, then the flat board or the 3D board in its
-        ;; place, then the game's lines and buttons, then the 3D board's settings
-        (:div :id "chess-board-switch" :style "margin:8px 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"
-          (str (the show-3d-form))
+        ;; public-21: one bar over the board (the menu button, the game's state, the speaker, Flat
+        ;; or 3D), the board with its play under it, and one menu: a drawer on a phone or tablet,
+        ;; a side panel from 900 px.  The old controls stay (hidden) where the menu drives them
+        (:style (str *cs-layout-css*))
+        (:div :id "chess-bar"
+          (:button :type "button" :id "chess-menu-btn" :class "chess-icon" :aria-label "Menu"
+                   :aria-expanded "false" :aria-controls "chess-menu" (str *cs-menu-icon*))
+          (:div :id "chess-status" (str (the status-section div)))
           ;; the speaker button (public-18b): the check chime and any later sounds; on by
           ;; default, each viewer's choice kept in the browser (*cs-cue-js*).  Its state is
           ;; data-sound, never data-on: Datastar reads data-on-* as an event binding
           (:style "#chess-sound[data-sound='0'] .chess-snd-on,#chess-sound[data-sound='1'] .chess-snd-off{display:none}")
-          (:button :type "button" :id "chess-sound" :data-sound "1" :aria-pressed "true"
+          (:button :type "button" :id "chess-sound" :class "chess-icon" :data-sound "1" :aria-pressed "true"
                    :aria-label "Sound" :title "Sound on"
-                   :style "display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid #d1d5db;border-radius:999px;background:#fff;color:#374151;cursor:pointer;padding:0"
                    (:span :class "chess-snd-on" (str *cs-speaker-on*))
-                   (:span :class "chess-snd-off" (str *cs-speaker-off*))))
-        (:p :id "chess-view-note" :style "display:none;color:#92400e;font-size:14px;margin:0 0 8px")
-        (str (the play-section div))
-        (str (the view3d-section div))
-        (:div :id "chess-3d-wrap" (str (the view3d-card))
-          ;; the chosen sky's credit line, when it was made from someone else's image (public-19)
-          (str (the sky-credit-section div))
-          (:div :id "chess-3d-error" :style "display:none;color:#b91c1c;font-size:13px;margin:-20px 0 16px 0")
-          (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0"))
-        (str (the info-section div))
-        (:div :id "chess-3d-more" :style "margin:16px 0"
-          (:div :style "max-width:420px" (str (the view3d-options-form)))
-          ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)
-          (:details :id "chess-3d-diag" :style *cs-details-style*
-            (:summary :style "cursor:pointer;font-weight:bold" "3D diagnostics and lighting")
-            (:div :style "max-width:420px;margin-top:8px" (str (the light-form)))
-            (:pre :id "chess-3d-diag-out" :style "white-space:pre-wrap;font-size:13px;color:#374151;margin-top:8px")))
+                   (:span :class "chess-snd-off" (str *cs-speaker-off*)))
+          (:div :class "chess-seg" :role "group" :aria-label "Board"
+            (:button :type "button" :data-pick-check "0" "Flat")
+            (:button :type "button" :data-pick-check "1" "3D")))
+        ;; the 3D board's switch (public-16), driven by Flat | 3D
+        (:div :id "chess-board-switch" :class "chess-offscreen" (str (the show-3d-form)))
+        (:div :id "chess-layout"
+          (:div :id "chess-main"
+            (:p :id "chess-view-note" :style "display:none;color:#92400e;font-size:14px;margin:0 0 8px")
+            (str (the play-section div))
+            (str (the view3d-section div))
+            (:div :id "chess-3d-wrap" (str (the view3d-card))
+              ;; the chosen sky's credit line, when it was made from someone else's image (public-19)
+              (str (the sky-credit-section div))
+              (:div :id "chess-3d-error" :style "display:none;color:#b91c1c;font-size:13px;margin:-20px 0 16px 0")
+              (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0"))
+            (str (the info-section div)))
+          (:div :id "chess-scrim")
+          (:nav :id "chess-menu" :aria-label "Menu"
+            (:details :class "chess-group chess-at-table" :open "open"
+              (:summary "Game")
+              (str (the moves-section div)))
+            (:details :class "chess-group" :open "open"
+              (:summary "Table")
+              (:div :class "chess-row"
+                (:button :type "button" :class "chess-at-table" :onclick "window.chessCopyLink&&window.chessCopyLink(this)"
+                         "Copy the table link")
+                (:button :type "button" :onclick (the (gdl-ajax-call :function-key :show-games!)) "Games being played")
+                (:button :type "button" :class "chess-at-table" :onclick "window.chessHome&&window.chessHome()"
+                         "Start page")))
+            (:details :class "chess-group chess-3d-only" :open "open"
+              (:summary "View")
+              (:div :class "chess-label" "Camera")
+              (:div :class "chess-row"
+                (dolist (c '(("default" "Default") ("white" "White") ("black" "Black") ("top" "Top")))
+                  (htm (:button :type "button" :data-camera (first c)
+                                :onclick (the (gdl-ajax-call :function-key :set-camera :arguments (list (first c))))
+                                (str (second c))))))
+              (:div :class "chess-label" "Size in a headset")
+              (:div :class "chess-row"
+                (dolist (s '(("park" "Park") ("room" "Room") ("table" "Table-top")))
+                  (htm (:button :type "button" :data-pick-for "#chess-size-field select" :data-pick-value (first s)
+                                (str (second s))))))
+              (:div :class "chess-label" "Sky")
+              (:div :class "chess-tiles"
+                (let ((i 0))
+                  (dolist (s *cs-skies*)
+                    (htm (:button :type "button" :data-pick-for "#chess-sky-field select" :data-pick-value (first s)
+                                  :aria-label (second s) :title (second s)
+                                  :style (if (eq (fourth s) :ar)
+                                             "background:#4b5563"
+                                             (format nil "background-image:url(~a);background-position:-~dpx 0"
+                                                     (cs-amp (cs-sky-url *cs-sky-thumbs*)) (* 96 i)))
+                                  (:span (str (second s)))))
+                    (unless (eq (fourth s) :ar) (incf i)))))
+              (:div :class "chess-label" "Detail")
+              (:div :class "chess-row"
+                (dolist (d '(("fine" "Fine") ("coarse" "Coarse")))
+                  (htm (:button :type "button" :data-pick-for "#chess-detail-field select" :data-pick-value (first d)
+                                (str (second d))))))
+              (:div :id "chess-3d-more" :class "chess-offscreen" (str (the view3d-options-form))))
+            (:details :class "chess-group"
+              (:summary "More")
+              ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)
+              (:details :id "chess-3d-diag" :style *cs-details-style*
+                (:summary :style "cursor:pointer;font-weight:bold" "3D diagnostics and lighting")
+                (:div :style "max-width:420px;margin-top:8px" (str (the light-form)))
+                (:pre :id "chess-3d-diag-out" :style "white-space:pre-wrap;font-size:13px;color:#374151;margin-top:8px"))
         (:details :style *cs-details-style*
           (:summary :style "cursor:pointer;font-weight:bold" "Experiment: computer against computer")
           (:div :style "padding-top:10px"
@@ -3544,7 +3731,7 @@ writes attributes as they are); empty for no sky."
                          :onclick (the (gdl-ajax-call :function-key :stop-experiment))
                          "Stop"))
             (str (the exp-live-section div))
-            (str (the exp-log-section div))))
+            (str (the exp-log-section div)))))))
         ;; the page asks its own tree to look at the shared table every 1.5 s
         (:div :style "display:none" (str (the key-control html-string)) (str (the act-key-control html-string)))
         ;; public-19b: the act-key field always holds this browser's key (sent with seat actions)
@@ -3563,7 +3750,8 @@ writes attributes as they are); empty for no sky."
                                     (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t :form-controls key))))))
         (:script (str *cs-board-js*))
         (:script (str *cs-3d-js*))
-        (:script (str *cs-cue-js*)))))
+        (:script (str *cs-cue-js*))
+        (:script (str *cs-menu-js*)))))
    (show-3d-form
     ;; the board's switch: the 3D board or the flat one, in the same place (public-16)
     (with-form-string (:class "grid gap-6")
@@ -3605,19 +3793,30 @@ writes attributes as they are); empty for no sky."
            ;; script builds them at; none for a watcher past the 3D cap
            :data-pieces (if (the watch-3d-blocked) "" (cs-piece-data))
            :data-detail (if (equal (the detail-control value) "coarse") "coarse" "fine")
-           (str (cond ((the table-top?) "Table-top chess, 1:10")
-                      ((the room-size?) "Room chess, 1:2")
-                      (t "Park chess, life size"))))
+           ;; public-21: the camera chosen in the menu, for its buttons
+           :data-camera (the camera)
+           ;; public-21: the heading and the how-to follow the size and the sky
+           (str (format nil "~a~@[, ~a~]"
+                        (cond ((the table-top?) "Table-top chess, 1:10")
+                              ((the room-size?) "Room chess, 1:2")
+                              (t "Park chess, life size"))
+                        (let ((s (assoc (the sky-control value) *cs-skies* :test #'equal)))
+                          (and s (not (equal (first s) "park-midday")) (second s))))))
       (:p :class "text-sm text-gray-600"
-          (str (cond ((the table-top?)
-                      "Squares 6 cm, king 12.5 cm. In a WebXR headset (Meta Quest) press the headset button in the view: the board stands on a table 65 cm in front of you.")
-                     ((the room-size?)
-                      "Squares 30 cm, king 62 cm, a board 2.4 m across: sized for a room. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 85 cm behind White's side. Walk with the thumbstick; A or X takes you back to your seat.")
-                     (t "Squares 60 cm, king 1.25 m. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 1 m behind White's side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat."))))
+          (str (format nil "~a In a WebXR headset (Meta Quest) press the headset button in the view: ~a"
+                       (cond ((the table-top?) "Squares 6 cm, king 12.5 cm.")
+                             ((the room-size?) "Squares 30 cm, king 62 cm, a board 2.4 m across: sized for a room.")
+                             (t "Squares 60 cm, king 1.25 m."))
+                       (cond ((the passthrough?)
+                              "the board stands on your real floor. The thumbstick slides it; hold the grip and turn your hand to turn it; A or X puts it back.")
+                             ((the table-top?)
+                              "the board stands on a table 65 cm in front of you; move it by its handle.")
+                             (t (format nil "you stand ~a behind White's side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat."
+                                        (if (the room-size?) "85 cm" "1 m")))))))
       ;; passthrough (public-20): what it is, and the board's controls there
       (when (the passthrough?)
         (htm (:p :id "chess-ar-note" :class "text-sm" :style "color:#1e40af;margin-top:4px"
-                 "Passthrough: in a headset that supports it (Meta Quest 3; the Quest 2 shows the room in black and white) the board stands on your real floor. Choose Room, 1:2 for most rooms. The thumbstick slides the board; hold the grip and turn your hand to turn it; A or X puts it back. Not available on a desktop or phone.")))))
+                 "Passthrough shows your real room around the board, best on a Meta Quest 3 (the Quest 2 shows it in black and white). Choose Room, 1:2 for most rooms. Not available on a desktop or phone.")))))
    (view3d-card
     ;; the card's own frame, its heading a section so it follows the size menu
     (with-lhtml-string ()
@@ -3707,12 +3906,59 @@ writes attributes as they are); empty for no sky."
                (dolist (f files)
                  (htm (:td :style "text-align:center;color:#666"
                            (str (string (code-char (+ 97 f))))))))))))
+   ;; public-21: the bar over the board -- the game's state, whose move, and the Check pill
+   (status-html
+    (if (not (the shared))
+        (with-lhtml-string () (:span :class "chess-status-main" "Chess"))
+        (let* ((tbl (the shared))
+               (pos (the-object tbl position-now))
+               (st (the-object tbl game-status))
+               (side (the-object pos side))
+               (me (the visitor-id)))
+          (the seen)
+          (with-lhtml-string ()
+            (:span :class "chess-status-main"
+                   (cond ((eq st :checkmate) (fmt "Checkmate: ~a wins" (if (eq side :white) "Black" "White")))
+                         ((eq st :stalemate) (str "Stalemate: draw"))
+                         ((the-object tbl waiting-for-opponent?)
+                          (let* ((frees (remove-if (lambda (x) (the-object x holder))
+                                                   (list-elements (the-object tbl seats))))
+                                 (fc (the-object (or (find (cs-other side) frees :key (lambda (x) (the-object x color)))
+                                                     (first frees))
+                                                 color)))
+                            (fmt "~a's move, waiting for the opponent (~a) to arrive"
+                                 (if (eq side :white) "White" "Black")
+                                 (if (eq fc :white) "White" "Black"))))
+                         (t (fmt "~a to move" (if (eq side :white) "White" "Black")))))
+            (str " ")
+            (:span :class "chess-status-sub"
+                   (cond ((not (eq st :playing)) nil)
+                         ((null (the (my-color))) (str "You are watching."))
+                         ((the-object tbl waiting-for-opponent?)
+                          (fmt "You play ~a." (if (eq (the (my-color)) :white) "White" "Black")))
+                         ((the-object tbl (may-move? me)) (str "Your move."))
+                         (t (fmt "Waiting for ~a to move." (if (eq side :white) "White" "Black")))))
+            ;; the Check pill (public-18b), now in the bar
+            (when (the-object pos in-check?)
+              (htm (:span :class "chess-check-note" :role "status"
+                          (str (if (eq st :checkmate) "Checkmate!" "Check!")))))))))
+   ;; public-21: the moves, in the menu's Game group
+   (moves-html
+    (if (not (the shared))
+        ""
+        (let ((texts (the-object (the shared) game move-texts)))
+          (the seen)
+          (with-lhtml-string ()
+            (if (null texts)
+                (htm (:p :class "chess-note" "No moves yet."))
+                (htm (:table :class "chess-moves-list"
+                       (loop for tail on texts by #'cddr
+                             for n from 1
+                             do (htm (:tr (:td :class "chess-mn" (fmt "~d." n))
+                                          (:td (str (first tail)))
+                                          (:td (str (or (second tail) "")))))))))))))
    (info-html
     (let* ((tbl (the shared))
-           (pos (the-object tbl position-now))
-           (st (the-object tbl game-status))
-           (side (the-object pos side))
-           (texts (the-object tbl game move-texts))
            (me (the visitor-id)))
       (the seen)
       (with-lhtml-string ()
@@ -3731,25 +3977,6 @@ writes attributes as they are); empty for no sky."
                                      (:away " (away)")
                                      (:gone " (away for over 5 minutes)")
                                      (t "")))))))))
-        (:p :class "text-xl font-bold text-gray-900 mb-2"
-            (cond ((eq st :checkmate) (fmt "Checkmate: ~a wins" (if (eq side :white) "Black" "White")))
-                  ((eq st :stalemate) (str "Stalemate: draw"))
-                  ((the-object tbl waiting-for-opponent?)
-                   (let* ((frees (remove-if (lambda (x) (the-object x holder))
-                                            (list-elements (the-object tbl seats))))
-                          (fc (the-object (or (find (cs-other side) frees :key (lambda (x) (the-object x color)))
-                                              (first frees))
-                                          color)))
-                     (fmt "~a's move, waiting for the opponent (~a) to arrive"
-                          (if (eq side :white) "White" "Black")
-                          (if (eq fc :white) "White" "Black"))))
-                  (t (fmt "~a to move" (if (eq side :white) "White" "Black")))))
-        (:p (cond ((not (eq st :playing)) nil)
-                  ((null (the (my-color))) (str "You are watching."))
-                  ((the-object tbl waiting-for-opponent?)
-                   (fmt "You play ~a." (if (eq (the (my-color)) :white) "White" "Black")))
-                  ((the-object tbl (may-move? me)) (str "Your move."))
-                  (t (fmt "Waiting for ~a to move." (if (eq side :white) "White" "Black")))))
         (when (the-object tbl (computer-to-move?))
           (htm (:p :style "color:#2563eb;font-weight:bold"
                    (if (the-object tbl queued)
@@ -3770,7 +3997,11 @@ writes attributes as they are); empty for no sky."
             ;; a watcher sees none of the players' buttons (public-18c)
             (when (the (my-color))
               (htm (:button :type "button" :style *cs-btn*
-                            :onclick (the (gdl-ajax-call :function-key :new-game :form-controls (list (the act-key-control)))) "New game")
+                            ;; public-21: New game asks once (the first press arms it)
+                            :onclick (concatenate 'string
+                                                  "if(window.chessArm&&!window.chessArm(this,'New game? Tap again'))return false;"
+                                                  (the (gdl-ajax-call :function-key :new-game :form-controls (list (the act-key-control)))))
+                            "New game")
                    (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :undo-move :form-controls (list (the act-key-control)))) "Undo")
                    (:button :type "button" :style *cs-btn*
@@ -3788,15 +4019,7 @@ writes attributes as they are); empty for no sky."
                                 (list-elements (the-object tbl seats))))
               (htm (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :claim-seat :form-controls (list (the act-key-control))))
-                            "Claim the empty seat"))))
-        (:div :style "font-weight:bold;margin-top:12px" "Moves")
-        (:div :style "max-height:320px;overflow:auto;min-width:200px"
-          (:table
-           (loop for tail on texts by #'cddr
-                 for n from 1
-                 do (htm (:tr (:td :style "color:#666;padding-right:10px" (fmt "~d." n))
-                              (:td :style "padding-right:14px" (str (first tail)))
-                              (:td (str (or (second tail) "")))))))))))
+                            "Claim the empty seat")))))))
    ;; the game's lines and buttons, under whichever board is shown (public-16: its own section,
    ;; so the 3D pane can stand between it and the flat board's place)
    ;; the Games list (public-17): every current game on this server, all public
@@ -3847,10 +4070,7 @@ writes attributes as they are); empty for no sky."
                     (htm (:p :style "font-size:14px;color:#6b7280;margin-top:8px" (fmt "~d more not shown." (- total (length rows)))))))))))))
    (info-section-html
     (if (the shared)
-        (progn (the seen) (with-lhtml-string () (:div :style "margin-top:12px" (str (the info-html)))
-                                                (:p :style "margin-top:12px"
-                                                    (:button :type "button" :style *cs-btn* :onclick (the (gdl-ajax-call :function-key :show-games!))
-                                                             "Games being played"))))
+        (progn (the seen) (with-lhtml-string () (:div :class "chess-under" (str (the info-html)))))
         ""))
    (play-html
     (if (the shared)
@@ -3881,14 +4101,8 @@ writes attributes as they are); empty for no sky."
                      "This link works only on this computer. Open this page by the computer's network address instead, then send the new link."))))
             ;; the flat board; hidden while the 3D board is shown in its place (public-16)
             (:div :id "chess-2d-wrap" (str (the board-html)))
-            ;; under the flat board, or over the 3D board in its place: "Check!" (public-18b)
-            (:div :style "display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:28px"
-              (let ((pos (the-object tbl position-now)) (st (the-object tbl game-status)))
-                (when (the-object pos in-check?)
-                  (htm (:span :class "chess-check-note" :role "status"
-                              :style "background:#dc2626;color:#fff;font-weight:700;padding:2px 12px;border-radius:999px;font-size:15px;line-height:1.5"
-                              (str (if (eq st :checkmate) "Checkmate!" "Check!"))))))
-              (:p :id "chess-local-msg" :style "color:#b91c1c;margin:0"))))
+            ;; a short message from the board (the Check pill moved to the bar in public-21)
+            (:p :id "chess-local-msg" :style "color:#b91c1c;margin:0;min-height:1.2em")))
         (with-lhtml-string ()
           (:p :style "color:#666" (the seen) "Start a new table, then send its link to a friend."))))
    )
@@ -3908,6 +4122,17 @@ writes attributes as they are); empty for no sky."
      (let ((k (the act-key-control value)))
        (the-object (the act-key-control) (set-slot! :value ""))
        (and (stringp k) (the visitor-id) (string= k (the visitor-id)))))
+   (set-camera (which)
+     ;; public-21: the menu's Camera buttons in place of the viewport's View select.  White and
+     ;; Black name the sides, so for a page turned for Black they swap front and rear
+     (let* ((b (the scene-black?))
+            (k (cond ((equal which "white") (if b :rear :front))
+                     ((equal which "black") (if b :front :rear))
+                     ((equal which "top") :top)
+                     (t :demo-view))))
+       (the-object (the view-control) (set-slot! :value k))
+       (the (set-slot! :camera (if (member which '("white" "black" "top") :test #'equal) which "default"))))
+     nil)
    (take-my-seat ()
      ;; Take your seat here: a watch-only page in the player's own browser becomes the player's
      (when (the (act-ok?))
@@ -3926,6 +4151,17 @@ writes attributes as they are); empty for no sky."
            (the (set-slot! :notice "")))
          (the (set-slot! :seen snap)))
        (the (update-scene-side!))))
+   (heal-board! ()
+     ;; public-21: a page whose cached board disagrees with the table about its move buttons (a
+     ;; table change that raced the board's computation; seen in a game against the computer) is
+     ;; re-synced.  *cs-board-heals* counts them
+     (let* ((tbl (the shared))
+            (should (and tbl (the (my-color)) (the-object tbl (may-move? (the visitor-id))) t))
+            (has (and tbl (search "data-mv" (the board-html)) t)))
+       (unless (eq should has)
+         (cs-with-lock (incf *cs-board-heals*))
+         (the (set-slot! :seen nil))
+         (the (sync!)))))
    (update-scene-side! ()
      (let ((b (eq (the (my-color)) :black)))
        (unless (eq b (the scene-black?)) (the (set-slot! :scene-black? b)))))
@@ -4069,7 +4305,8 @@ writes attributes as they are); empty for no sky."
                                ((eq :taken (the-object tbl (seat-computer! (cs-other color) strength)))
                                 "The other seat is taken.")
                                (t ""))))
-         (the (sync!)))
+         (the (sync!))
+         (the (heal-board!)))
        nil))
    (play-white-vs-computer () (the (play-computer :white)))
    (sync-exp! ()
@@ -4166,7 +4403,7 @@ writes attributes as they are); empty for no sky."
      (when (the show-games) (the (refresh-games!)))
      (cs-exp-watch! self)
      (the (sync-exp!))
-     (when (the shared) (the (sync!)))
+     (when (the shared) (the (sync!)) (the (heal-board!)))
      (ignore-errors (sheet-changed! self))
      (when (and (the (register-name!)) (the shared))
        (the-object (the shared) (notify!)))
@@ -4239,6 +4476,9 @@ writes attributes as they are); empty for no sky."
                 :choice-plist (append (loop for s in *cs-skies* append (list (first s) (second s)))
                                       (list "off" "None (plain white)")))
    (view3d-head-section :type 'base-html-div :inner-html (the view3d-head-html))
+   ;; public-21: the bar's status and the menu's moves
+   (status-section :type 'base-html-div :inner-html (the status-html))
+   (moves-section :type 'base-html-div :inner-html (the moves-html))
    (sky-credit-section :type 'base-html-div
                        :inner-html (let ((c (cs-sky-credit (the sky-control value))))
                                      (if c
