@@ -560,6 +560,7 @@
    (busy nil :settable)          ; true while an engine thread runs for this table
    (queued nil :settable)        ; true while its search waits for a free slot
    (last-watched (get-universal-time) :settable)
+   (moved-at nil :settable)   ; the last move, new game or undo (the Games list); nil before any
    (think-info nil :settable)    ; what the computer's last move cost
    (away-state nil :settable)    ; the seats' away states as the last sweep saw them
    (watchers nil :settable))     ; the pages watching this table (pushed to on every change)
@@ -623,6 +624,7 @@
                     (strength (the-object (the (computer-seat)) computer-strength)))
                 (when mv
                   (the game (set-slot! :moves (append moves (list mv))))
+                  (the (set-slot! :moved-at (get-universal-time)))
                   (the (set-slot! :think-info
                                   (list :text (getf res :move-text) :seconds (getf res :seconds)
                                         :nodes (getf res :nodes) :score (getf res :score)
@@ -702,12 +704,16 @@
          (when (equal (the-object s holder) visitor)
            (the-object s (set-slot! :holder nil))))
        (the (tidy!))))
-   (take-raw! (visitor color)     (let ((s (find color (list-elements (the seats)) :key (lambda (x) (the-object x color)))))
-       (cond ((and (the-object s holder) (not (equal (the-object s holder) visitor))) :taken)
-             (t (the (leave-raw! visitor))
-                (the-object s (set-slot! :holder visitor))
-                (the-object s (set-slot! :last-seen (get-universal-time)))
-                :ok))))
+   (take-raw! (visitor color)
+     ;; the check and the take under one lock (public-17): two visitors taking the same open
+     ;; seat from the Games list at once, one is seated and the other told it is taken
+     (cs-with-lock
+       (let ((s (find color (list-elements (the seats)) :key (lambda (x) (the-object x color)))))
+         (cond ((and (the-object s holder) (not (equal (the-object s holder) visitor))) :taken)
+               (t (the (leave-raw! visitor))
+                  (the-object s (set-slot! :holder visitor))
+                  (the-object s (set-slot! :last-seen (get-universal-time)))
+                  :ok)))))
    (touch! (visitor)
      (the (set-slot! :last-watched (get-universal-time)))
      (let ((s (the (seat-of visitor))))
@@ -724,6 +730,7 @@
              (t (let ((mv (find-if (lambda (m) (and (= (first m) from) (= (second m) to)))
                                    (the-object (the position-now) legal-moves))))
                   (cond (mv (the game (set-slot! :moves (append (the game moves) (list mv))))
+                            (the (set-slot! :moved-at (get-universal-time)))
                             (the (maybe-think!))
                             :ok)
                         (t :illegal)))))))
@@ -732,6 +739,7 @@
        (the (set-slot! :generation (1+ (the generation))))
        (the (set-slot! :think-info nil))
        (the game (set-slot! :moves nil))
+       (the (set-slot! :moved-at (get-universal-time)))
        (the (maybe-think!))
        :ok))
    (undo-raw! ()
@@ -743,6 +751,7 @@
          (the (set-slot! :generation (1+ (the generation))))
          (the (set-slot! :think-info nil))
          (the game (set-slot! :moves (butlast (the game moves) (min drop n))))
+         (the (set-slot! :moved-at (get-universal-time)))
          (the (maybe-think!))
          :ok)))
    (snapshot ()
@@ -2052,6 +2061,72 @@ details>summary{padding:10px 0;min-height:44px;box-sizing:border-box}"
 type sized to the screen; and for the whole page, fields, menus and the sections' toggles
 44 px tall, fields with 16 px text (a phone does not zoom into them).")
 
+(defparameter *cs-games-offer-seat* t
+  "Boolean. Whether the Games list offers 'Take the open seat' on a table waiting for a second
+player, beside Watch (Dave, 2026-11-28: 'Also open seats').")
+
+(defparameter *cs-games-max-rows* 50 "Integer. The most rows the Games list shows.")
+(defparameter *cs-games-idle-seconds* (* 30 60)
+  "Integer. A game no one has moved in, and no one has looked at, for this long leaves the list
+(the table itself is kept 24 hours, so a link to it still works).")
+(defparameter *cs-games-finished-seconds* (* 10 60)
+  "Integer. A finished game stays on the list this long after its last move.")
+(defparameter *cs-3d-watcher-cap* 20
+  "Integer. Watchers of one table who may have its 3D board: each is a 3D page on the server
+(about 6.4 MB until the page builds its own pieces); past this, a new watcher's 3D board says
+it is busy and the flat board shows the game.")
+
+(defun cs-seat-label (seat)
+  "Who sits in SEAT, for the Games list: the typed name, the computer and its strength, or nil."
+  (let ((h (the-object seat holder)))
+    (cond ((null h) nil)
+          ((the-object seat computer-strength)
+           (format nil "the computer (~a)" (cs-strength-name (the-object seat computer-strength))))
+          (t (or (cs-holder-name h) (if (eq (the-object seat color) :white) "White" "Black"))))))
+
+(defun cs-games (&optional (now (get-universal-time)))
+  "The Games list: one plist a table worth showing, games in play first (the latest move first),
+then tables waiting for a second player, then finished games; at most *cs-games-max-rows*."
+  (let ((rows nil))
+    (cs-with-lock
+      (maphash
+       (lambda (name tbl)
+         (let* ((seats (list-elements (the-object tbl seats)))
+                (w (cs-seat-label (first seats))) (b (cs-seat-label (second seats)))
+                (status (the-object tbl game-status))
+                (moves (length (the-object tbl game moves)))
+                (looked (or (the-object tbl last-watched) 0))
+                (moved (or (the-object tbl moved-at) looked))
+                (both (and w b t))
+                (kind (cond ((not (eq status :playing)) :finished) (both :playing) (t :waiting)))
+                (fresh (case kind
+                         (:finished (< (- now moved) *cs-games-finished-seconds*))
+                         (t (< (- now (max moved looked)) *cs-games-idle-seconds*)))))
+           (when (and fresh (or w b))
+             (push (list :name name :white w :black b :kind kind :status status
+                         :moves moves :turn (the-object tbl turn) :moved moved
+                         :open (cond ((and (null w) b) :white) ((and w (null b)) :black)))
+                   rows))))
+       *cs-tables*))
+    (let ((rank (lambda (r) (case (getf r :kind) (:playing 0) (:waiting 1) (t 2)))))
+      (setq rows (sort rows (lambda (a b) (or (< (funcall rank a) (funcall rank b))
+                                              (and (= (funcall rank a) (funcall rank b))
+                                                   (> (getf a :moved) (getf b :moved))))))))
+    (values (subseq rows 0 (min (length rows) *cs-games-max-rows*)) (length rows))))
+
+(defun cs-ago (seconds)
+  "SECONDS as 'just now', '4 min ago', '2 h ago'."
+  (cond ((< seconds 60) "just now")
+        ((< seconds 3600) (format nil "~d min ago" (floor seconds 60)))
+        (t (format nil "~d h ago" (floor seconds 3600)))))
+
+(defun cs-games-key (&optional (now (get-universal-time)))
+  "What the Games list shows, as a string: the page redraws the list when it changes (and each
+minute, for the times)."
+  (format nil "~s" (mapcar (lambda (r) (list (getf r :name) (getf r :white) (getf r :black)
+                                              (getf r :kind) (getf r :moves) (floor (- now (getf r :moved)) 60)))
+                            (cs-games now))))
+
 (defun cs-live-counts ()
   "(values people tables): people seen at a table in the last 30 seconds (their page
 polls every 10), not the computer, and the tables they sit at."
@@ -2698,7 +2773,10 @@ function viewTick(){var cb=document.querySelector('#chess-3d-opts input[type=che
   cb.addEventListener('change',function(){if(cb.chess3dAuto){cb.chess3dAuto=false;return;}
    try{localStorage.setItem(VIEWK,cb.checked?'3d':'2d');}catch(e){}viewNote('');});}
  var atTable=!!document.querySelector('table.chess-board');
- if(!viewDone&&atTable){viewDone=true;var p=viewPref();st.viewAuto=p;
+ /* a watcher starts on the flat board (public-17: each 3D watcher is a 3D page on the server);
+    their own saved choice is left as it is, and the switch is one click away */
+ if(!viewDone&&atTable){viewDone=true;var tw=document.querySelector('table.chess-board'),
+   watcher=!!tw&&tw.getAttribute('data-watcher')==='1',p=watcher?'2d':viewPref();st.viewAuto=p;
   if(p==='3d'&&!cb.checked){cb.chess3dAuto=true;cb.click();viewOnAt=performance.now();}}
  if(cb.checked&&viewOnAt!==null){var v=vp();
   if(v&&v.browser&&v.browser.currentScene){viewOnAt=null;}
@@ -3034,6 +3112,12 @@ empty for no sky."
    (seen nil :settable)        ; copy of the shared table's state as this page last saw it
    (selected nil :settable)
    (notice "" :settable)
+   ;; the Games list (public-17): shown or not; what it last showed (cs-games-key), refreshed by
+   ;; the heartbeat; and, for a watcher who arrived past the 3D cap, no 3D pieces
+   (show-games nil :settable)
+   (games-seen "" :settable)
+   (games-message "" :settable)
+   (watch-3d-blocked nil :settable)
    (perft-text "" :settable)
    (exp-live-seen nil :settable)   ; what this page last saw of the experiment (live board, status)
    (exp-log-seen nil :settable)    ; ... and of its log
@@ -3119,7 +3203,7 @@ empty for no sky."
                 (:button :type "button" :style (concatenate 'string *cs-big-btn* ";margin-top:12px")
                          :onclick (the (gdl-ajax-call :function-key :new-table))
                          "New table")
-                (:p :class "chess-note" "You get a link to send. Your friend opens it and takes the other seat.")
+                (:p :class "chess-note" "You get a link to send. Your friend opens it and takes the other seat; until they do, anyone on the public Games list can take it.")
                 (:details
                   (:summary "Join a table by its name")
                   (:div :style "font-size:14px;color:#555"
@@ -3154,7 +3238,12 @@ empty for no sky."
               (:p :style "margin-top:10px"
                   (:button :type "button" :style *cs-btn* :onclick "window.chessShow3d()"
                            "Show the 3D board"))))
+          (:p :style "margin:12px 0 0"
+              (:button :type "button" :style *cs-btn* :onclick (the (gdl-ajax-call :function-key :show-games!))
+                       "Games being played")
+              (:span :style "font-size:14px;color:#4b5563;margin-left:4px" "watch any game, or take an open seat"))
           (:p :class "chess-free" "No ads. No account. No cookies on a normal visit. Nothing to install."))
+        (str (the games-section div))
         ;; one board area (public-16): the switch, then the flat board or the 3D board in its
         ;; place, then the game's lines and buttons, then the 3D board's settings
         (:div :id "chess-board-switch" :style "margin:8px 0 10px" (str (the show-3d-form)))
@@ -3222,9 +3311,13 @@ empty for no sky."
         (str (the (param-field "3D detail" (the detail-control)))))))
    (view3d-html
     ;; the 3D card stays in the page; this section only shows or hides it and the size menu
-    (if (the show-3d-control value)
+    (if (and (the show-3d-control value) (not (the watch-3d-blocked)))
         (with-lhtml-string () (:style "#chess-2d-wrap{display:none}"))
-        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-3d-more,#chess-size-field,#chess-sky-field,#chess-detail-field{display:none}"))))
+        (with-lhtml-string ()
+          (:style "#chess-3d-wrap,#chess-3d-more,#chess-size-field,#chess-sky-field,#chess-detail-field{display:none}")
+          (when (and (the show-3d-control value) (the watch-3d-blocked))
+            (htm (:p :id "chess-3d-busy" :style "color:#92400e;font-size:14px;margin:0 0 8px"
+                     "3D is busy for this game (many are watching it in 3D); the flat board shows it."))))))
    (view3d-head-html
     (with-lhtml-string ()
       ;; data-xr, read by the page's script for the headset: world scale, the world
@@ -3285,6 +3378,7 @@ empty for no sky."
                           :onclick (the (gdl-ajax-call :function-key :play-move
                                                        :arguments (list (first m) (second m))))))))
         (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
+                :data-watcher (if (the (my-color)) "" "1")
                 :data-scene (cs-scene-string (the board-3d placement))
                 :data-spares (the board-3d spares-string)
                 :data-ply (format nil "~d" (length (the-object tbl game moves)))
@@ -3412,9 +3506,58 @@ empty for no sky."
                               (:td (str (or (second tail) "")))))))))))
    ;; the game's lines and buttons, under whichever board is shown (public-16: its own section,
    ;; so the 3D pane can stand between it and the flat board's place)
+   ;; the Games list (public-17): every current game on this server, all public
+   (games-html
+    (if (not (the show-games))
+        ""
+        (progn
+          (the games-seen)
+          (multiple-value-bind (rows total) (cs-games)
+            (let ((now (get-universal-time)))
+              (with-lhtml-string ()
+                (:style "#chess-hero{display:none}")
+                (:div :id "chess-games" :style "background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:8px 0 16px"
+                  (:div :style "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px"
+                    (:h2 :style "font-size:22px;font-weight:700;color:#111827;margin:0" "Games being played")
+                    (:button :type "button" :style *cs-btn* :onclick (the (gdl-ajax-call :function-key :hide-games!)) "Back"))
+                  (:p :style "font-size:14px;color:#4b5563;margin:6px 0 12px"
+                      "Every game on this server is public: anyone can watch, and the names players type are shown here.")
+                  (when (plusp (length (the games-message)))
+                    (htm (:p :style "color:#b91c1c;margin:0 0 10px" (str (cs-esc (the games-message))))))
+                  (if (null rows)
+                      (htm (:p :style "color:#6b7280" "No games right now. Start one with New table, or play the computer."))
+                      (dolist (r rows)
+                        (let* ((name (getf r :name)) (kind (getf r :kind))
+                               (w (or (getf r :white) "(open seat)")) (b (or (getf r :black) "(open seat)"))
+                               (line (case kind
+                                       (:playing (format nil "Move ~d, ~a to play" (1+ (floor (getf r :moves) 2))
+                                                         (if (eq (getf r :turn) :white) "White" "Black")))
+                                       (:waiting "Waiting for a second player")
+                                       (t (if (eq (getf r :status) :checkmate)
+                                              (format nil "Checkmate: ~a won" (if (eq (getf r :turn) :white) "Black" "White"))
+                                              "Stalemate: a draw")))))
+                          (htm (:div :class "chess-game-row" :data-table name
+                                     :style "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid #f3f4f6"
+                                 (:div :style "min-width:0"
+                                   (:div :style "font-weight:600;color:#111827" (str (cs-esc w)) " vs " (str (cs-esc b)))
+                                   (:div :style "font-size:14px;color:#4b5563"
+                                     (str (cs-esc line)) " | " (str (cs-ago (- now (getf r :moved)))) " | table " (str (cs-esc name))))
+                                 (:div :style "display:flex;gap:8px"
+                                   (:button :type "button" :style *cs-btn*
+                                            :onclick (the (gdl-ajax-call :function-key :watch-table :arguments (list name)))
+                                            "Watch")
+                                   (when (and *cs-games-offer-seat* (getf r :open) (eq kind :waiting))
+                                     (htm (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#047857")
+                                                   :onclick (the (gdl-ajax-call :function-key :take-seat :arguments (list name)))
+                                                   (fmt "Take the open seat (~a)" (if (eq (getf r :open) :white) "White" "Black")))))))))))
+                  (when (> total (length rows))
+                    (htm (:p :style "font-size:14px;color:#6b7280;margin-top:8px" (fmt "~d more not shown." (- total (length rows)))))))))))))
    (info-section-html
     (if (the shared)
-        (progn (the seen) (with-lhtml-string () (:div :style "margin-top:12px" (str (the info-html)))))
+        (progn (the seen) (with-lhtml-string () (:div :style "margin-top:12px" (str (the info-html)))
+                                                (:p :style "margin-top:12px"
+                                                    (:button :type "button" :style *cs-btn* :onclick (the (gdl-ajax-call :function-key :show-games!))
+                                                             "Games being played"))))
         ""))
    (play-html
     (if (the shared)
@@ -3624,7 +3767,56 @@ empty for no sky."
      nil)
    (play-black-vs-computer () (the (play-computer :black)))
    (sit-black () (the (join-table :black)))
-   (watch () (the (join-table nil)))
+   (watch () (the (join-table nil)) (the (cap-3d!)))
+   (cap-3d! ()
+     ;; a watcher past *cs-3d-watcher-cap* other 3D watchers of the table gets the flat board
+     ;; only; counted when they arrive, not tracked, so no page redraws another
+     (let* ((tbl (the shared)) (n 0))
+       (when (and tbl (null (the (my-color))))
+         (dolist (pg (the-object tbl watchers))
+           (unless (eq pg self)
+             (when (ignore-errors (and (the-object pg show-3d-control value)
+                                       (null (the-object pg (my-color)))
+                                       (not (the-object pg watch-3d-blocked))))
+               (incf n))))
+         (unless (eq (>= n *cs-3d-watcher-cap*) (the watch-3d-blocked))
+           (the (set-slot! :watch-3d-blocked (>= n *cs-3d-watcher-cap*))))))
+     nil)
+   (show-games! () (the (set-slot! :games-message "")) (the (refresh-games!)) (the (set-slot! :show-games t)) nil)
+   (hide-games! () (the (set-slot! :show-games nil)) nil)
+   (refresh-games! ()
+     (let ((k (cs-games-key))) (unless (equal k (the games-seen)) (the (set-slot! :games-seen k)))))
+   (watch-table (name)
+     ;; Watch from the Games list: that table, as a spectator
+     (when (and (stringp name) (gethash (cs-clean-name name) *cs-tables*))
+       (the-object (the table-control) (set-slot! :value (cs-clean-name name)))
+       (the (set-slot! :show-games nil))
+       (the (watch)))
+     nil)
+   (take-seat (name)
+     ;; Take the open seat from the Games list: the one free seat if it is still free (the
+     ;; take is under the table's lock); else back to the list, saying so, with Watch there
+     (let ((tbl (and (stringp name) (gethash (cs-clean-name name) *cs-tables*))) (me (the visitor-id)))
+       (when (and tbl me *cs-games-offer-seat*)
+         (let* ((seats (list-elements (the-object tbl seats)))
+                (free (remove-if (lambda (s) (the-object s holder)) seats)))
+           (if (/= 1 (length free))
+               (progn (the (set-slot! :games-message "That seat was just taken. You can still watch the game."))
+                      (the (refresh-games!)))
+               (progn
+                 (the (register-name!))
+                 (when (and (the shared) (not (equal (cs-clean-name name) (the my-table-name))))
+                   (the-object (the shared) (leave! me)))
+                 (the-object (the table-control) (set-slot! :value (cs-clean-name name)))
+                 (the (switch-table! (cs-clean-name name)))
+                 (the-object tbl (watch! self))
+                 (if (eq :taken (the-object tbl (take! me (the-object (first free) color))))
+                     (progn (the (set-slot! :games-message "That seat was just taken. You can still watch the game."))
+                            (the (refresh-games!)))
+                     (progn (the (set-slot! :show-games nil)) (the (set-slot! :games-message ""))))
+                 (the (set-slot! :selected nil))
+                 (the (sync!)))))))
+     nil)
    (leave-seat ()
      (when (the shared)
        (the-object (the shared) (leave! (the visitor-id)))
@@ -3635,6 +3827,7 @@ empty for no sky."
      ;; heartbeat: count it, get back onto the watcher lists, refresh both copies
      (the (set-slot! :beat (1+ (the beat))))
      (when (the shared) (the-object (the shared) (watch! self)))
+     (when (the show-games) (the (refresh-games!)))
      (cs-exp-watch! self)
      (the (sync-exp!))
      (when (the shared) (the (sync!)))
@@ -3687,6 +3880,7 @@ empty for no sky."
    (exp-log-section :type 'base-html-div :inner-html (the exp-log-html))
    (play-section :type 'base-html-div :inner-html (the play-html))
    (info-section :type 'base-html-div :inner-html (the info-section-html))
+   (games-section :type 'base-html-div :inner-html (the games-html))
    (show-3d-control :type 'checkbox-form-control :default nil :ajax-submit-on-change? t)
    (xr-size-control :type 'menu-form-control
                     :default "park" :domain :string :size 1 :ajax-submit-on-change? t
@@ -3713,7 +3907,7 @@ empty for no sky."
              :placement (or (the scene-placement) (cs-start-placement))
              ;; the pieces go into the scene only while the 3D board is shown: a 2D or phone
              ;; visitor's page stays as small as public-9's (in-house, public-11)
-             :pieces? (the show-3d-control value)
+             :pieces? (and (the show-3d-control value) (not (the watch-3d-blocked)))
              :detail (if (equal (the detail-control value) "coarse") :coarse :fine))
    (view3d-section :type 'base-html-div :inner-html (the view3d-html))
    (beat-section :type 'base-html-div :inner-html (the beat-html))))
