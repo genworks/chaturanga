@@ -2168,7 +2168,10 @@ function look(){var now=snap();if(keyOf(now)===keyOf(last)){return;}
 function ours(r){if(r.type!=='childList'){return false;}
  var ns=[].slice.call(r.addedNodes).concat([].slice.call(r.removedNodes));
  return ns.length>0&&ns.every(function(n){return n.classList&&n.classList.contains('chess-anim');});}
+/* the slide is set up in the observer itself, before the browser paints: deferred to a later task,
+   the new position was painted once first, the piece flashing on its new square (Dave, public-16) */
 try{new MutationObserver(function(rs){if(rs.every(ours)){return;}
+  look();
   if(!lq){lq=true;setTimeout(function(){lq=false;look();},0);}})
  .observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-k','data-c','data-ply']});}
 catch(e){console.warn('chess2d observer',e);}
@@ -2680,6 +2683,93 @@ var SKYG={scene:null,tf:null,aps:[],tex:[]};
    added to whatever scene X_ITE holds, by a tick of its own -- not only once the pieces are set
    up, so no scene is ever drawn unlit (public-14: black after a headset session on a Quest 2,
    and black on the unseated landing) */
+/* public-16: the 3D board is the default view at a table, on a screen 700 px wide or more with
+   WebGL; the flat board stays one click away and is the default on a phone.  The visitor's own
+   choice, made with the switch, is kept in this browser (localStorage).  3D that cannot start
+   (no X_ITE browser 15 s after it was shown) falls back to the flat board, with a note */
+var VIEWK='chess-view',viewDone=false,viewOnAt=null;st.viewAuto='';st.viewFallback=false;
+function viewPref(){var p=null;try{p=localStorage.getItem(VIEWK);}catch(e){}
+ if(p==='3d'||p==='2d'){return p;}
+ var gl=false;try{var c=document.createElement('canvas');gl=!!(c.getContext('webgl2')||c.getContext('webgl'));}catch(e){}
+ return (gl&&window.innerWidth>=700)?'3d':'2d';}
+function viewNote(m){var e=document.getElementById('chess-view-note');if(e){e.textContent=m||'';e.style.display=m?'':'none';}}
+function viewTick(){var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');if(!cb){return;}
+ if(!cb.chess3dPref){cb.chess3dPref=true;
+  cb.addEventListener('change',function(){if(cb.chess3dAuto){cb.chess3dAuto=false;return;}
+   try{localStorage.setItem(VIEWK,cb.checked?'3d':'2d');}catch(e){}viewNote('');});}
+ var atTable=!!document.querySelector('table.chess-board');
+ if(!viewDone&&atTable){viewDone=true;var p=viewPref();st.viewAuto=p;
+  if(p==='3d'&&!cb.checked){cb.chess3dAuto=true;cb.click();viewOnAt=performance.now();}}
+ if(cb.checked&&viewOnAt!==null){var v=vp();
+  if(v&&v.browser&&v.browser.currentScene){viewOnAt=null;}
+  else if(performance.now()-viewOnAt>15000){viewOnAt=null;st.viewFallback=true;cb.chess3dAuto=true;cb.click();
+   viewNote('The 3D board could not start in this browser; here is the flat board.');}}}
+/* the board's coordinates on the 3D board's border, a to h and 1 to 8 as the player sees them:
+   the viewer is always on the world's -Y side (the model turns for Black), so only the order flips */
+var CO={scene:null,side:null,tf:null};
+/* shown3d: the 3D board is on.  The coordinates' fonts and the board's textures are fetched only
+   then, never for a visitor who keeps the flat board */
+function shown3d(){var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');return !!(cb&&cb.checked);}
+function coordTick(){if(!shown3d()){return;}var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
+ var scene=v.browser.currentScene;if(!scene){return;}
+ var tb=document.querySelector('table.chess-board');var side=tb?(tb.getAttribute('data-side')||'white'):'white';
+ if(CO.scene===scene&&CO.side===side){return;}
+ var world=null;try{world=scene.getNamedNode(v.opts.worldDef);}catch(e){}if(!world){return;}
+ /* X_ITE loads its Text component on request (FontStyle and Text are unknown until then) */
+ if(CO.text!=='loaded'){if(!CO.text){CO.text='asked';
+   try{v.browser.loadComponents(v.browser.getComponent('Text',1)).then(function(){CO.text='loaded';},function(e){CO.text='failed';rec(e);});}
+   catch(e){CO.text='failed';rec(e);}}
+  return;}
+ try{if(CO.scene===scene&&CO.tf){var c=world.children,i;for(i=c.length-1;i>=0;i--){if(c[i]===CO.tf){c.splice(i,1);break;}}}
+  var tf=scene.createNode('Transform');tf.bboxCenter=vec(0,0,0);tf.bboxSize=vec(1,1,1);
+  var fs=scene.createNode('FontStyle');fs.family=new X3D.MFString('SANS');fs.size=150;fs.justify=new X3D.MFString('MIDDLE','MIDDLE');
+  var mat=scene.createNode('UnlitMaterial');mat.emissiveColor=col(0.95,0.9,0.78);
+  var ap=scene.createNode('Appearance');ap.material=mat;
+  var black=(side==='black'),E=2475,k;
+  var put=function(txt,x,y){var t=scene.createNode('Transform');t.translation=vec(x,y,4);
+   var sh=scene.createNode('Shape'),tx=scene.createNode('Text');tx.string=new X3D.MFString(txt);tx.fontStyle=fs;
+   sh.appearance=ap;sh.geometry=tx;t.children.push(sh);tf.children.push(t);};
+  for(k=0;k<8;k++){var f=black?7-k:k,r=black?7-k:k;
+   put('abcdefgh'.charAt(f),(k-3.5)*600,-E);put(String(r+1),-E,(k-3.5)*600);}
+  world.children.push(tf);CO.scene=scene;CO.side=side;CO.tf=tf;st.coords=16;}catch(e){rec(e);}}
+/* public-16: the 3D board in wood -- maple and walnut squares, a mahogany border, green baize on
+   the ground at table-top size (the lawn, colored by the sky, at park size).  The size heading's
+   data-board holds the four textures' addresses; they go onto the board's own boxes here, each
+   square with its own offset and half-turn of the grain (fixed by the square, so both players
+   see the same board), lit like the rest (Material, white under the texture) */
+var BD={scene:null,tex:null,mats:[],ground:null,baize:null,table:null};st.board='';
+function bdAp(n,d){if(!n||d>4){return null;}var t='';try{t=n.getNodeTypeName();}catch(e){return null;}
+ if(t==='Appearance'){return n;}
+ if(t==='Shape'){try{return n.appearance;}catch(e){return null;}}
+ var c=null;try{c=n.children;}catch(e){}if(c){for(var j=0;j<c.length;j++){var a=bdAp(c[j],d+1);if(a){return a;}}}return null;}
+function boardTick(){if(!shown3d()){return;}var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
+ var scene=v.browser.currentScene;if(!scene){return;}
+ var h=document.getElementById('chess-3d-size');if(!h){return;}
+ var a=(h.getAttribute('data-board')||'').split(' ').filter(Boolean);if(a.length!==4){return;}
+ var world=null;try{world=scene.getNamedNode(v.opts.worldDef);}catch(e){}if(!world){return;}
+ var cont=null;try{cont=world.children[1].children[0];}catch(e){}if(!cont||cont.children.length<66){return;}
+ if(BD.scene!==scene){
+  try{var mk=function(u,s){var t=scene.createNode('ImageTexture');t.url=new X3D.MFString(u);return t;};
+   var T={light:mk(a[0]),dark:mk(a[1]),border:mk(a[2]),baize:mk(a[3])};
+   var white=function(ap){try{if(ap.material){ap.material.diffuseColor=col(1,1,1);}}catch(e){}};
+   for(var i=0;i<64;i++){var ap=bdAp(cont.children[2+i],0);if(!ap){continue;}
+    var f=i%8,r=Math.floor(i/8),lt=((f+r)%2===1);
+    var tt=scene.createNode('TextureTransform');tt.translation=new X3D.SFVec2f(((i*37)%101)/101,((i*61)%103)/103);
+    tt.rotation=((i*13)%2)?Math.PI:0;
+    ap.texture=lt?T.light:T.dark;ap.textureTransform=tt;white(ap);}
+   var bap=bdAp(cont.children[1],0);if(bap){var bt=scene.createNode('TextureTransform');bt.scale=new X3D.SFVec2f(3,3);
+    bap.texture=T.border;bap.textureTransform=bt;white(bap);}
+   BD.ground=bdAp(cont.children[0],0);BD.baize=T.baize;BD.scene=scene;BD.table=null;st.board='wood';}
+  catch(e){rec(e);return;}}
+ var tbl=isTable();
+ if(BD.ground&&tbl!==BD.table){BD.table=tbl;
+  try{if(tbl){var gt=scene.createNode('TextureTransform');gt.scale=new X3D.SFVec2f(8,8);
+     BD.ground.texture=BD.baize;BD.ground.textureTransform=gt;if(BD.ground.material){BD.ground.material.diffuseColor=col(1,1,1);}}
+   else{BD.ground.texture=null;SKY.key=null;}}catch(e){rec(e);}
+  st.board=tbl?'wood, baize':'wood, lawn';}
+ /* a change of sky recolors the ground: under the baize it stays white */
+ if(BD.ground&&BD.table){try{var gm=BD.ground.material,gc=gm&&gm.diffuseColor;
+   if(gc&&(gc.r!==1||gc.g!==1||gc.b!==1)){gm.diffuseColor=col(1,1,1);}}catch(e){}}}
 var LT={scene:null,nodes:[]};st.lights=0;st.lightMode='';st.headlight=null;
 /* the lighting (public-14): the size heading's data-light, 'auto' unless the page's Lighting menu
    says otherwise.  Auto is the sun and fill on a desktop, and the sun ALONE, with some ambient,
@@ -2768,7 +2858,7 @@ function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
   skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k){return;}
    try{for(var i=0;i<6;i++){G.tex[i].url=new X3D.MFString(u[i]);G.aps[i].texture=G.tex[i];}st.sky=a[0];}catch(e){rec(e);}});}
  else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}}
-function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{lightTick();}catch(e){rec(e);}try{diagTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
+function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{lightTick();}catch(e){rec(e);}try{viewTick();}catch(e){rec(e);}try{coordTick();}catch(e){rec(e);}try{boardTick();}catch(e){rec(e);}try{diagTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
 var moQ=false;
 try{new MutationObserver(function(rs){
   if(rs.every(function(r){var t=r.target;return t&&t.closest&&t.closest('#chess-3d-error,#chess-3d-fps');})){return;}
@@ -2873,6 +2963,15 @@ the page's lights made the plane read darker than the photo ground).  Each set i
 bottom), which the page's script cuts apart; one file a set because a deployment carries at
 most 10 files.  Made by us with an open-weights model (FLUX.2 klein 4B, Apache-2.0).")
 
+(defparameter *cs-board-files* '("board-light.jpg" "board-dark.jpg" "board-border.jpg" "table-baize.jpg")
+  "The 3D board's textures (public-16, from tmp-shots/chess-textures, tileable, 1024 px): maple
+for the light squares, walnut for the dark, mahogany for the border, green baize for the
+ground at table-top size.  The page's script puts them on the board's boxes.")
+
+(defun cs-board-data ()
+  "The size heading's data-board: the four textures' addresses, space-separated."
+  (cs-amp (format nil "~{~a~^ ~}" (mapcar #'cs-sky-url *cs-board-files*))))
+
 (defun cs-sky-files ()
   "Every sky's file name, for the app's public-files."
   (loop for s in *cs-skies* collect (format nil "~a-sky.jpg" (first s))))
@@ -2905,7 +3004,7 @@ empty for no sky."
   ((title "Chess")
    ;; the skies and the landing's picture of the 3D board, shown to the browser by the lab's
    ;; files door (at most 10 files and 8 MB a deployment: 9 files, about 3.05 MB)
-   (public-files (append (cs-sky-files) (list "chess-3d.jpg")))
+   (public-files (append (cs-sky-files) (list "chess-3d.jpg") *cs-board-files*))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -3056,12 +3155,18 @@ empty for no sky."
                   (:button :type "button" :style *cs-btn* :onclick "window.chessShow3d()"
                            "Show the 3D board"))))
           (:p :class "chess-free" "No ads. No account. No cookies on a normal visit. Nothing to install."))
+        ;; one board area (public-16): the switch, then the flat board or the 3D board in its
+        ;; place, then the game's lines and buttons, then the 3D board's settings
+        (:div :id "chess-board-switch" :style "margin:8px 0 10px" (str (the show-3d-form)))
+        (:p :id "chess-view-note" :style "display:none;color:#92400e;font-size:14px;margin:0 0 8px")
         (str (the play-section div))
-        (:div :style "margin:12px 0;max-width:420px" (str (the show-3d-form)))
         (str (the view3d-section div))
         (:div :id "chess-3d-wrap" (str (the view3d-card))
           (:div :id "chess-3d-error" :style "display:none;color:#b91c1c;font-size:13px;margin:-20px 0 16px 0")
-          (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0")
+          (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0"))
+        (str (the info-section div))
+        (:div :id "chess-3d-more" :style "margin:16px 0"
+          (:div :style "max-width:420px" (str (the view3d-options-form)))
           ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)
           (:details :id "chess-3d-diag" :style *cs-details-style*
             (:summary :style "cursor:pointer;font-weight:bold" "3D diagnostics and lighting")
@@ -3100,11 +3205,15 @@ empty for no sky."
         (:script (str *cs-board-js*))
         (:script (str *cs-3d-js*)))))
    (show-3d-form
+    ;; the board's switch: the 3D board or the flat one, in the same place (public-16)
     (with-form-string (:class "grid gap-6")
       (:div :id "chess-3d-opts"
-        (:label :style "display:flex;align-items:center;gap:8px;cursor:pointer"
+        (:label :style "display:inline-flex;align-items:center;gap:10px;cursor:pointer;padding:8px 14px;border:1px solid #d1d5db;border-radius:999px;background:#fff;min-height:44px;box-sizing:border-box"
           (str (the show-3d-control form-control))
-          (:span "Show the 3D board (move the pieces with the mouse, or in a VR headset)")))
+          (:span :style "font-weight:600" "3D board")
+          (:span :style "color:#6b7280;font-size:14px" "off: the flat board")))))
+   (view3d-options-form
+    (with-form-string (:class "grid gap-6")
       (:div :id "chess-size-field"
         (str (the (param-field "Size in a headset" (the xr-size-control)))))
       (:div :id "chess-sky-field"
@@ -3114,8 +3223,8 @@ empty for no sky."
    (view3d-html
     ;; the 3D card stays in the page; this section only shows or hides it and the size menu
     (if (the show-3d-control value)
-        ""
-        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-size-field,#chess-sky-field,#chess-detail-field{display:none}"))))
+        (with-lhtml-string () (:style "#chess-2d-wrap{display:none}"))
+        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-3d-more,#chess-size-field,#chess-sky-field,#chess-detail-field{display:none}"))))
    (view3d-head-html
     (with-lhtml-string ()
       ;; data-xr, read by the page's script for the headset: world scale, the world
@@ -3125,6 +3234,7 @@ empty for no sky."
            :data-xr (if (the table-top?) "0.0001 0.758 -0.65 1.2" "0.001 0.08 -3.4 1.6")
            :data-sky (cs-sky-data (the sky-control value))
            :data-light (the light-control value)
+           :data-board (cs-board-data)
            (str (if (the table-top?) "Table-top chess, 1:10" "Park chess, life size")))
       (:p :class "text-sm text-gray-600"
           (str (if (the table-top?)
@@ -3136,7 +3246,7 @@ empty for no sky."
       (:div :class "bg-white rounded-lg shadow-lg overflow-hidden mb-8"
         (:div :class "px-6 py-4 bg-gray-50 border-b border-gray-200"
           (str (the view3d-head-section div)))
-        (:div :class "p-6 relative" :style "height:min(520px,72vh);"
+        (:div :class "p-2 relative" :style "height:min(680px,76vh);"
           (str (the viewport-area div))))))
    (name-form
     (with-form-string (:class "grid gap-6")
@@ -3300,6 +3410,12 @@ empty for no sky."
                  do (htm (:tr (:td :style "color:#666;padding-right:10px" (fmt "~d." n))
                               (:td :style "padding-right:14px" (str (first tail)))
                               (:td (str (or (second tail) "")))))))))))
+   ;; the game's lines and buttons, under whichever board is shown (public-16: its own section,
+   ;; so the 3D pane can stand between it and the flat board's place)
+   (info-section-html
+    (if (the shared)
+        (progn (the seen) (with-lhtml-string () (:div :style "margin-top:12px" (str (the info-html)))))
+        ""))
    (play-html
     (if (the shared)
         (let* ((tbl (the shared)) (me (the visitor-id)) (mine (the (my-color))))
@@ -3320,9 +3436,9 @@ empty for no sky."
                      (:button :type "button" :style *cs-btn* :onclick "window.chessCopy()" "Copy"))
                  (:p :class "chess-local-note" :style "display:none;color:#b91c1c;margin-top:6px"
                      "This link works only on this computer. Open this page by the computer's network address instead, then send the new link."))))
-            (:div (str (the board-html)))
-            (:p :id "chess-local-msg" :style "color:#b91c1c;min-height:1.2em")
-            (:div :style "margin-top:12px" (str (the info-html)))))
+            ;; the flat board; hidden while the 3D board is shown in its place (public-16)
+            (:div :id "chess-2d-wrap" (str (the board-html)))
+            (:p :id "chess-local-msg" :style "color:#b91c1c;min-height:1.2em")))
         (with-lhtml-string ()
           (:p :style "color:#666" (the seen) "Start a new table, then send its link to a friend."))))
    )
@@ -3570,6 +3686,7 @@ empty for no sky."
    (exp-live-section :type 'base-html-div :inner-html (the exp-live-html))
    (exp-log-section :type 'base-html-div :inner-html (the exp-log-html))
    (play-section :type 'base-html-div :inner-html (the play-html))
+   (info-section :type 'base-html-div :inner-html (the info-section-html))
    (show-3d-control :type 'checkbox-form-control :default nil :ajax-submit-on-change? t)
    (xr-size-control :type 'menu-form-control
                     :default "park" :domain :string :size 1 :ajax-submit-on-change? t
