@@ -2802,7 +2802,27 @@ function xrStep(sess,t,f){
  /* a dropped frame never becomes a long step (public-15b) */
  var dt=(lastT===null)?0:Math.min(0.05,Math.max(0,(t-lastT)/1000));lastT=t;
  if(isTable()){hideXR();handleStep(sess,world);}
- else{if(walkStep(sess,f,world,dt)){lastWalk=t;}teleStep(sess,f,world,t);seatStep(sess,world);boundStep(f,world);ringStep(f,t);}}
+ else{if(walkStep(sess,f,world,dt)){lastWalk=t;}
+  /* passthrough (public-20): the grip turns the board (no teleport into a real room), and the
+     walking bound is off (it would drag the board after a person walking about the room) */
+  if(st.ar){turnStep(sess,world);}else{teleStep(sess,f,world,t);}
+  seatStep(sess,world);if(!st.ar){boundStep(f,world);}ringStep(f,t);}}
+/* the grip held: the controller's turn about the vertical turns the board about its center */
+var TN={last:null,base:null};st.turned=0;
+function qOf(x,y,z,a){var s=Math.sin(a/2);return [x*s,y*s,z*s,Math.cos(a/2)];}
+function turnStep(sess,world){var ss=sess.inputSources||[],src=null;
+ for(var i=0;i<ss.length;i++){var b=ss[i].gamepad&&ss[i].gamepad.buttons&&ss[i].gamepad.buttons[1];
+  if(b&&b.pressed&&(b.value===undefined||b.value>=0.6)){src=ss[i];break;}}
+ var m=src&&src.matrix;if(!m){TN.last=null;return;}
+ var yaw=Math.atan2(-m[8],-m[10]);
+ if(TN.last!==null){var d=yaw-TN.last;if(d>Math.PI){d-=2*Math.PI;}if(d<-Math.PI){d+=2*Math.PI;}
+  if(Math.abs(d)>0.0005){var r=world.rotation;if(TN.base===null){TN.base=[r.x,r.y,r.z,r.angle];}
+   var p=qOf(0,1,0,d),q=qOf(r.x,r.y,r.z,r.angle);
+   var w=p[3]*q[3]-p[0]*q[0]-p[1]*q[1]-p[2]*q[2],x=p[3]*q[0]+p[0]*q[3]+p[1]*q[2]-p[2]*q[1],
+       y=p[3]*q[1]-p[0]*q[2]+p[1]*q[3]+p[2]*q[0],z=p[3]*q[2]+p[0]*q[1]-p[1]*q[0]+p[2]*q[3];
+   var ang=2*Math.acos(Math.max(-1,Math.min(1,w))),sn=Math.sqrt(Math.max(0,1-w*w));
+   world.rotation=(sn<1e-9)?new X3D.SFRotation(0,0,1,0):new X3D.SFRotation(x/sn,y/sn,z/sn,ang);st.turned+=d;}}
+ TN.last=yaw;}
 /* public-15b, after Dave on the Quest 3: 'Park-sized board jumps around easily if you touch the
    controllers ... it can jump into the distance or behind me'.  A grip brushed while holding the
    controller aimed a teleport up to 20 m away, behind included, and its release jumped there.
@@ -2825,7 +2845,8 @@ function seatStep(sess,world){var ss=sess.inputSources||[],on=false;
   if(b&&((b[4]&&b[4].pressed)||(b[3]&&b[3].pressed))){on=true;}}
  if(on&&!seatDown){var h=document.getElementById('chess-3d-size');
   var a=(h?(h.getAttribute('data-xr')||''):'').split(' ').filter(Boolean).map(Number);
-  if(a.length===4){world.translation=vec(0,a[1],a[2]);st.reseats++;tele=false;aim=null;}}
+  if(a.length===4){world.translation=vec(0,a[1],a[2]);st.reseats++;tele=false;aim=null;
+   if(TN.base){world.rotation=new X3D.SFRotation(TN.base[0],TN.base[1],TN.base[2],TN.base[3]);TN.base=null;st.turned=0;}}}
  seatDown=on;}
 function walkStep(sess,f,world,dt){if(dt<=0){return;}
  var ss=sess.inputSources||[],src=null;
@@ -3068,20 +3089,39 @@ function skyBgsOff(scene,v){
   for(var i=0;i<scene.rootNodes.length;i++){walk(scene.rootNodes[i],0);}
   BGS.scene=scene;BGS.list=all;}
  var n=0;BGS.list.forEach(function(b){try{if(b.transparency!==1){b.transparency=1;}n++;}catch(e){}});return n;}
-/* public-19: a sky of kind space (data-sky's fifth word) has no ground; at life size the lawn
-   is made invisible and the board stands on a round stone platform, 7.6 m across (its corners
-   inside), its top flush with the squares' undersides; at table-top size the baize stays */
-var PF={scene:null,sw:null,on:null};st.platform=false;
+/* what stands under the board, by the sky's kind (data-sky's fifth word).  space (public-19): a
+   round stone platform 7.6 m across, its top flush with the squares' undersides, now a 64-sided
+   disc (public-20; the Cylinder was faceted); indoor (public-20): a round floor of the room's
+   color whose rim fades into the sky's own floor; ar (passthrough, public-20): nothing, the real
+   floor.  Each hides the lawn; at table-top size the baize stays, except in passthrough */
+var PF={scene:null,sw:null,floorCol:null,on:null,rgb:''};st.platform='';
+function disc(scene,rings,n,z,side){var P=[],I=[],A=[],i,k,r;
+ P.push(vec(0,0,z));A.push(rings[0][1]);
+ rings.forEach(function(rg){for(i=0;i<n;i++){var a=2*Math.PI*i/n;P.push(vec(rg[0]*Math.cos(a),rg[0]*Math.sin(a),z));A.push(rg[1]);}});
+ for(i=0;i<n;i++){I.push(0,1+i,1+(i+1)%n,-1);}
+ for(k=1;k<rings.length;k++){var b0=1+(k-1)*n,b1=1+k*n;for(i=0;i<n;i++){var j=(i+1)%n;I.push(b0+i,b1+i,b1+j,b0+j,-1);}}
+ if(side){var top=1+(rings.length-1)*n,base=P.length;r=rings[rings.length-1][0];
+  for(i=0;i<n;i++){var a2=2*Math.PI*i/n;P.push(vec(r*Math.cos(a2),r*Math.sin(a2),z-side));A.push(1);}
+  for(i=0;i<n;i++){var j2=(i+1)%n;I.push(top+i,base+i,base+j2,top+j2,-1);}}
+ var fs=scene.createNode('IndexedFaceSet'),co=scene.createNode('Coordinate');co.point=new X3D.MFVec3f(...P);
+ fs.coord=co;fs.coordIndex=new X3D.MFInt32(...I);fs.solid=false;fs.creaseAngle=0.5;return {fs:fs,alpha:A};}
+function discShape(scene,d,mat){var sh=scene.createNode('Shape'),ap=scene.createNode('Appearance');ap.material=mat;sh.appearance=ap;sh.geometry=d.fs;return sh;}
 function platStep(scene,world,gnd,k){
- var kind=k.split(' ').filter(Boolean)[4]||'',want=(kind==='space')&&!isTable();
- if(PF.scene!==scene){PF.on=null;PF.scene=scene;PF.sw=null;
-  try{var t=scene.createNode('Transform'),sh=scene.createNode('Shape'),ap=scene.createNode('Appearance'),
-    m=scene.createNode('Material'),cy=scene.createNode('Cylinder'),sw=scene.createNode('Switch');
-   cy.radius=3800;cy.height=40;t.rotation=new X3D.SFRotation(1,0,0,Math.PI/2);t.translation=vec(0,0,-80);
-   m.diffuseColor=col(0.27,0.27,0.29);m.specularColor=col(0.12,0.12,0.12);ap.material=m;sh.appearance=ap;sh.geometry=cy;
-   t.children.push(sh);sw.whichChoice=-1;sw.children.push(t);world.children.push(sw);PF.sw=sw;}catch(e){rec(e);}}
+ var w=k.split(' ').filter(Boolean),kind=w[4]||'',tbl=isTable();
+ var want=(kind==='ar')?'ar':(tbl?'':(kind==='space'?'stone':(kind==='indoor'?'floor':'')));
+ if(PF.scene!==scene){PF.on=null;PF.scene=scene;PF.sw=null;PF.floorCol=null;PF.rgb='';
+  try{var sw=scene.createNode('Switch');sw.whichChoice=-1;
+   var sm=scene.createNode('Material');sm.diffuseColor=col(0.27,0.27,0.29);sm.specularColor=col(0.12,0.12,0.12);
+   sw.children.push(discShape(scene,disc(scene,[[3800,1]],64,-60,40),sm));
+   var fd=disc(scene,[[3600,1],[6400,0]],64,-58,0),cc=scene.createNode('ColorRGBA'),fm=scene.createNode('Material');
+   fd.fs.color=cc;PF.floorCol={node:cc,alpha:fd.alpha};sw.children.push(discShape(scene,fd,fm));
+   world.children.push(sw);PF.sw=sw;}catch(e){rec(e);}}
+ if(want==='floor'&&PF.floorCol){var rgb=w.slice(1,4).join(' ');
+  if(rgb!==PF.rgb){PF.rgb=rgb;try{var c=w.slice(1,4).map(Number);
+    PF.floorCol.node.color=new X3D.MFColorRGBA(...PF.floorCol.alpha.map(function(al){return new X3D.SFColorRGBA(c[0],c[1],c[2],al);}));}catch(e){rec(e);}}}
  if(want===PF.on){return;}PF.on=want;st.platform=want;
- try{if(PF.sw){PF.sw.whichChoice=want?0:-1;}var gm=skyMat(gnd,0);if(gm){gm.transparency=want?1:0;}}catch(e){rec(e);}}
+ try{if(PF.sw){PF.sw.whichChoice=(want==='stone')?0:((want==='floor')?1:-1);}
+  var gm=skyMat(gnd,0);if(gm){gm.transparency=want?1:0;}}catch(e){rec(e);}}
 function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
  var scene=v.browser.currentScene;if(!scene){return;}
  var h=document.getElementById('chess-3d-size');if(!h){return;}
@@ -3090,8 +3130,12 @@ function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
  var gnd=null;try{gnd=world.children[1].children[0].children[0];}catch(e){}if(!gnd){return;}
  var G=skyBox(scene,world);
  st.skyBackgroundsOff=skyBgsOff(scene,v);
- var s=(xrOn()&&isTable())?10:1;var sc=G.tf.scale;if(!sc||sc.x!==s){G.tf.scale=vec(s,s,s);}
- var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'';
+ var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'',ar=(k.split(' ').filter(Boolean)[4]==='ar');st.ar=ar;
+ /* passthrough (public-20): no sky at all, and the headset button asks for immersive-ar (X_ITE's
+    XRSessionMode option); the mode changes only outside a headset session */
+ var s=ar?0.000001:((xrOn()&&isTable())?10:1);var sc=G.tf.scale;if(!sc||sc.x!==s){G.tf.scale=vec(s,s,s);}
+ var mode=ar?'IMMERSIVE_AR':'IMMERSIVE_VR';
+ if(!xrOn()&&st.xrMode!==mode){try{v.browser.setBrowserOption('XRSessionMode',mode);st.xrMode=mode;}catch(e){rec(e);}}
  platStep(scene,world,gnd,k);
  if(scene===SKY.scene&&k===SKY.key){return;}
  if(scene!==SKY.scene){SKY.mat=skyMat(gnd,0);SKY.orig=null;
@@ -3099,7 +3143,7 @@ function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
  var a=k.split(' ').filter(Boolean);
  SKY.scene=scene;SKY.key=k;st.sky='';
  G.aps.forEach(function(ap){ap.texture=null;});
- if(a.length>=4){
+ if(a.length>=4&&!ar){
   if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[1],+a[2],+a[3]);}
   skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k){return;}
    try{for(var i=0;i<6;i++){G.tex[i].url=new X3D.MFString(u[i]);G.aps[i].texture=G.tex[i];}st.sky=a[0];}catch(e){rec(e);}});}
@@ -3216,12 +3260,16 @@ setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
     ("mars-dust-sky" "Mars, dusty sky" "0.45 0.365 0.303" nil
      "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332).")
     ("mars-violet-sky" "Mars, violet sky" "0.609 0.368 0.347" nil
-     "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332)."))
+     "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332).")
+    ;; public-20: no sky at all -- the headset's passthrough shows the real room
+    ("room" "Your room: passthrough (best on Quest 3)" "0 0 0" :ar))
   "The skies of the 3D board: the set's name, its label in the menu, the ground's
 diffuseColor measured from the set's own ground (two raised after the in-page look, where
 the page's lights made the plane read darker than the photo ground), then optionally its
 kind and its credit line.  Kind :space has no ground: at life size the lawn goes and the
-board stands on a round stone platform; :indoor colors the ground as the room's floor.  A
+board stands on a round stone platform; :indoor gives a round floor of the room's color that
+fades into the sky's own; :ar (public-20) has no file and no ground: the headset session is
+asked as immersive-ar, and the passthrough shows the real room around the board.  A
 credit line shows under the 3D board while a set made from someone else's image is chosen.
 Each set is one file, <set>-sky.jpg: its six 1024 px faces in a 3 x 2 grid (front back
 left, then right top bottom), which the page's script cuts apart.  Made by us with an
@@ -3245,8 +3293,8 @@ the lab's files door serves; cs-write-piece-files in piece-files.lisp makes them
   (cs-amp (format nil "~{~a~^ ~}" (mapcar #'cs-sky-url *cs-board-files*))))
 
 (defun cs-sky-files ()
-  "Every sky's file name, for the app's public-files."
-  (loop for s in *cs-skies* collect (format nil "~a-sky.jpg" (first s))))
+  "Every sky's file name, for the app's public-files (the passthrough choice has none)."
+  (loop for s in *cs-skies* unless (eq (fourth s) :ar) collect (format nil "~a-sky.jpg" (first s))))
 
 (defun cs-sky-url (name)
   "The address of the uploaded file NAME: the lab's own-file-url when this file is
@@ -3262,10 +3310,11 @@ under an older lab), else the in-house folder."
 then its kind (space, indoor, or nothing), space-separated, & written as &amp; (the page
 writes attributes as they are); empty for no sky."
   (let ((s (assoc key *cs-skies* :test #'equal)))
-    (if (null s)
-        ""
-        (cs-amp (format nil "~a ~a~@[ ~(~a~)~]" (cs-sky-url (format nil "~a-sky.jpg" (first s))) (third s)
-                        (fourth s))))))
+    (cond ((null s) "")
+          ;; passthrough: no file; the fifth word tells the page's script
+          ((eq (fourth s) :ar) "- 0 0 0 ar")
+          (t (cs-amp (format nil "~a ~a~@[ ~(~a~)~]" (cs-sky-url (format nil "~a-sky.jpg" (first s))) (third s)
+                             (fourth s)))))))
 
 (defun cs-sky-credit (key)
   "The credit line of sky KEY, or nil."
@@ -3300,6 +3349,9 @@ writes attributes as they are); empty for no sky."
         (str (the view-control form-control)))))
    ;; the headset sees the park set at life size: the model's own span in metres, grass on the floor
    (table-top? (equal (the xr-size-control value) "table"))
+   ;; public-20: half life size, for a real room in passthrough (30 cm squares, a 2.4 m board)
+   (room-size? (equal (the xr-size-control value) "room"))
+   (passthrough? (eq (fourth (assoc (the sky-control value) *cs-skies* :test #'equal)) :ar))
    ;; the key kept in the browser.  public-19b: a page keeps the first valid key it was sent
    ;; (bound-key); a request from another browser naming this page cannot change who it is
    (visitor-id (or (the bound-key) (let ((k (the key-control value))) (and (cs-valid-key? k) k))))
@@ -3543,7 +3595,9 @@ writes attributes as they are); empty for no sky."
       ;; translation's y and z in metres, eye height.  data-sky: the sky's six faces and
       ;; the ground's color (cs-sky-data), bound by the script without redrawing the scene
       (:h3 :class "text-lg font-medium text-gray-900" :id "chess-3d-size"
-           :data-xr (if (the table-top?) "0.0001 0.758 -0.65 1.2" "0.001 0.08 -3.4 1.6")
+           :data-xr (cond ((the table-top?) "0.0001 0.758 -0.65 1.2")
+                          ((the room-size?) "0.0005 0.04 -2.1 1.6")
+                          (t "0.001 0.08 -3.4 1.6"))
            :data-sky (cs-sky-data (the sky-control value))
            :data-light (the light-control value)
            :data-board (cs-board-data)
@@ -3551,11 +3605,19 @@ writes attributes as they are); empty for no sky."
            ;; script builds them at; none for a watcher past the 3D cap
            :data-pieces (if (the watch-3d-blocked) "" (cs-piece-data))
            :data-detail (if (equal (the detail-control value) "coarse") "coarse" "fine")
-           (str (if (the table-top?) "Table-top chess, 1:10" "Park chess, life size")))
+           (str (cond ((the table-top?) "Table-top chess, 1:10")
+                      ((the room-size?) "Room chess, 1:2")
+                      (t "Park chess, life size"))))
       (:p :class "text-sm text-gray-600"
-          (str (if (the table-top?)
-                   "Squares 6 cm, king 12.5 cm. In a WebXR headset (Meta Quest) press the headset button in the view: the board stands on a table 65 cm in front of you."
-                   "Squares 60 cm, king 1.25 m. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 1 m behind White's side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat.")))))
+          (str (cond ((the table-top?)
+                      "Squares 6 cm, king 12.5 cm. In a WebXR headset (Meta Quest) press the headset button in the view: the board stands on a table 65 cm in front of you.")
+                     ((the room-size?)
+                      "Squares 30 cm, king 62 cm, a board 2.4 m across: sized for a room. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 85 cm behind White's side. Walk with the thumbstick; A or X takes you back to your seat.")
+                     (t "Squares 60 cm, king 1.25 m. In a WebXR headset (Meta Quest) press the headset button in the view: you stand 1 m behind White's side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat."))))
+      ;; passthrough (public-20): what it is, and the board's controls there
+      (when (the passthrough?)
+        (htm (:p :id "chess-ar-note" :class "text-sm" :style "color:#1e40af;margin-top:4px"
+                 "Passthrough: in a headset that supports it (Meta Quest 3; the Quest 2 shows the room in black and white) the board stands on your real floor. Choose Room, 1:2 for most rooms. The thumbstick slides the board; hold the grip and turn your hand to turn it; A or X puts it back. Not available on a desktop or phone.")))))
    (view3d-card
     ;; the card's own frame, its heading a section so it follows the size menu
     (with-lhtml-string ()
@@ -4165,7 +4227,7 @@ writes attributes as they are); empty for no sky."
    (show-3d-control :type 'checkbox-form-control :default nil :ajax-submit-on-change? t)
    (xr-size-control :type 'menu-form-control
                     :default "park" :domain :string :size 1 :ajax-submit-on-change? t
-                    :choice-plist '("park" "Park, life size" "table" "Table-top, 1:10"))
+                    :choice-plist '("park" "Park, life size" "room" "Room, 1:2 (for passthrough)" "table" "Table-top, 1:10"))
    (light-control :type 'menu-form-control
                   :default "auto" :domain :string :size 1 :ajax-submit-on-change? t
                   :choice-plist '("auto" "Automatic" "sun1" "Sun, one light" "sun" "Sun and fill" "phong" "Sun and fill, per-pixel" "headlight" "Headlight" "both" "Sun, fill and headlight"))
