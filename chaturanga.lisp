@@ -2192,6 +2192,8 @@ function rec(x){var m=(x&&x.message)?x.message:String(x),sk=(x&&x.stack)?String(
     scene comes up regardless, so that one is not shown to the player (in-house, P4b) */
  if(/limitFramebufferSize/.test(sk)&&/x_ite/.test(sk)){st.xiteResizeErrors=(st.xiteResizeErrors||0)+1;return;}
  st.lastError=m;st.lastStack=sk.slice(0,600);
+ /* how often, and when (public-15: on a Quest 2 the frame-rate line kept a second with no frame) */
+ st.errors=(st.errors||0)+1;st.errorTimes=st.errorTimes||[];if(st.errorTimes.length<20){st.errorTimes.push(Math.round(performance.now()/100)/10);}
  try{sessionStorage.setItem('chess-3d-error',m);}catch(e){}showErr();}
 window.addEventListener('error',function(ev){rec(ev.error||ev.message);});
 window.addEventListener('unhandledrejection',function(ev){rec(ev.reason);});
@@ -2506,9 +2508,9 @@ function diagTick(){var d=document.getElementById('chess-3d-diag');if(!d||!d.ope
  var ua=(navigator.userAgent||'').match(/OculusBrowser[/][0-9.]+|Edg[/][0-9.]+|Chrome[/][0-9.]+|Firefox[/][0-9.]+|Version[/][0-9.]+ Safari/);
  var lines=['device: '+(ua?ua[0]:'?')+(/Quest/.test(navigator.userAgent||'')?' (Quest)':''),
   'WebGL: '+ver+' on '+ren,'X_ITE: '+xv+', shading '+sh,
-  'lighting: '+st.lightMode+', sun and fill '+(st.lightsOn?'on':'off')+' ('+st.lights+' lights), headlight '+(st.headlight?'on':'off'),
+  'lighting: '+st.lightMode+', '+st.lightsOn+' of '+st.lights+' lights on, headlight '+(st.headlight?'on':'off')+', texture guard '+st.texGenGuard+' ('+st.texGenSkips+' skipped)',
   'sky: '+(st.sky?st.sky.split('/').pop():'none')+', Backgrounds turned off '+(st.skyBackgroundsOff||0)+', foveation '+st.foveation,
-  'last 3D error: '+(st.lastError||'none'),
+  'last 3D error: '+(st.lastError||'none')+(st.errors?' ('+st.errors+' times, first at '+(st.errorTimes||[]).slice(0,6).join(', ')+' s)':''),
   'console ('+st.log.length+'):'].concat(st.log.length?st.log:['(nothing)']);
  var t=lines.join(String.fromCharCode(10));if(o.textContent!==t){o.textContent=t;}}
 function navTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
@@ -2543,7 +2545,12 @@ var xrBad=null,lastT=null,held=null;
 st.walked=0;st.handle=false;
 function isTable(){var h=document.getElementById('chess-3d-size');
  return !!h&&(h.getAttribute('data-xr')||'').indexOf('0.0001')===0;}
-function xrFrame(sess,t,f){try{fpsCount(sess,t);}catch(e){rec(e);}if(xrBad===sess){return;}
+function xrFrame(sess,t,f){try{fpsCount(sess,t);}catch(e){rec(e);}
+ /* foveation on the layer the session actually draws into (public-15: the layer's constructor,
+    wrapped, was never called on the Quest; foveation read null) */
+ try{var bl=sess.renderState&&sess.renderState.baseLayer;if(bl&&!bl.chess3dFov){bl.chess3dFov=true;
+   if('fixedFoveation' in bl){bl.fixedFoveation=1;st.foveation=bl.fixedFoveation;}else{st.foveation='none';}}}catch(e){st.foveation='error';}
+ if(xrBad===sess){return;}
  try{xrStep(sess,t,f);}catch(e){xrBad=sess;rec(e);}}
 function xrStep(sess,t,f){
  if(!xrOn()||!RS){lastT=null;hideXR();return;}
@@ -2637,20 +2644,42 @@ var SKYG={scene:null,tf:null,aps:[],tex:[]};
    and black on the unseated landing) */
 var LT={scene:null,nodes:[]};st.lights=0;st.lightMode='';st.headlight=null;
 /* the lighting (public-14): the size heading's data-light, 'auto' unless the page's Lighting menu
-   says otherwise.  Auto is the sun and fill on a desktop, and X_ITE's headlight in the Quest
-   browser, where the board and pieces came out black under the sun and fill (Quest 2 and Quest
-   3, 2026-11-27) and were lit under the headlight in the earlier headset passes.  Both at once
+   says otherwise.  Auto is the sun and fill on a desktop, and the sun ALONE, with some ambient,
+   in the Quest browser: there the board and pieces came out black under the sun and fill
+   (public-13), the headlight lit the pieces but grazed the board dark at a level gaze in a
+   headset (public-14), and the Adreno GPU may mishandle more than one light.  Both at once
    washes a desktop out, so it is only a setting to try */
 function lightMode(){var h=document.getElementById('chess-3d-size'),m=h?(h.getAttribute('data-light')||'auto'):'auto';
- if(m==='auto'){m=/OculusBrowser|Quest/i.test(navigator.userAgent||'')?'headlight':'sun';}st.lightMode=m;return m;}
+ if(m==='auto'){m=/OculusBrowser|Quest/i.test(navigator.userAgent||'')?'sun1':'sun';}st.lightMode=m;return m;}
+/* X_ITE 16.2.0 sets x3d_TextureCoordinateGenerator[i].mode for every textured Shape
+   (X3DSingleTextureCoordinateNode.setShaderUniforms); on the Quest's Adreno GPU the shader in use
+   has no such uniform (a compiler drops uniforms a shader does not use), and the read threw
+   'Cannot read properties of undefined (reading mode)'.  Guarded once a page: where the uniform is
+   missing the shader does not use it, so the call is skipped (public-15) */
+st.texGenGuard='';st.texGenSkips=0;
+function texGenGuard(scene){if(st.texGenGuard){return;}
+ try{var n=scene.createNode('TextureCoordinate'),o=n&&n.getValue?n.getValue():null,p=o;
+  while(p&&!Object.prototype.hasOwnProperty.call(p,'setShaderUniforms')){p=Object.getPrototypeOf(p);}
+  if(!p){st.texGenGuard='not found';return;}
+  var f=p.setShaderUniforms;
+  p.setShaderUniforms=function(gl,shader,i){var a=shader&&shader.x3d_TextureCoordinateGenerator;
+   if(!a||!a[i||0]){st.texGenSkips++;return;}return f.apply(this,arguments);};
+  st.texGenGuard='on';}catch(e){st.texGenGuard='error: '+(e&&e.message);}}
 function lightTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
  var scene=v.browser.currentScene;if(!scene){return;}
  if(LT.scene!==scene){var nl=0;LT.nodes=[];[[[-0.35,-1,-0.45],0.95],[[0.5,-0.25,0.8],0.45]].forEach(function(L){
    try{var dl=scene.createNode('DirectionalLight');dl.direction=vec(L[0][0],L[0][1],L[0][2]);dl.intensity=L[1];dl.global=true;
     scene.rootNodes.push(dl);LT.nodes.push(dl);nl++;}catch(x){rec(x);}});
   LT.scene=scene;st.lights=nl;}
- var on=(lightMode()==='sun'||lightMode()==='both');
- LT.nodes.forEach(function(dl){try{if(dl.on!==on){dl.on=on;}}catch(e){}});st.lightsOn=on;}
+/* the modes: sun (the sun and fill, Gouraud), sun1 (the sun alone with some ambient: one light, for
+   a GPU that mishandles more than one; Automatic in the Quest browser), phong (the sun and fill,
+   lit per pixel), headlight, both */
+ texGenGuard(scene);
+ var m=lightMode(),two=(m==='sun'||m==='phong'||m==='both'),one=(m==='sun1');
+ LT.nodes.forEach(function(dl,i){var on=two||(one&&i===0);try{if(dl.on!==on){dl.on=on;}}catch(e){}
+  var amb=(one&&i===0)?0.35:0;try{if(dl.ambientIntensity!==amb){dl.ambientIntensity=amb;}}catch(e){}});
+ st.lightsOn=two?2:(one?1:0);
+ var shade=(m==='phong')?'PHONG':'GOURAUD';try{if(v.browser.getBrowserOption('Shading')!==shade){v.browser.setBrowserOption('Shading',shade);}}catch(e){}}
 function skyBox(scene,world){if(SKYG.scene===scene&&SKYG.tf){return SKYG;}
  var H=40000,L=function(p){return vec(p[0]*H,-p[2]*H,p[1]*H);};
  /* corners in the scene's y-up root frame (front is -Z, toward Black), texture (0,0)(1,0)(1,1)(0,1);
@@ -3509,7 +3538,7 @@ empty for no sky."
                     :choice-plist '("park" "Park, life size" "table" "Table-top, 1:10"))
    (light-control :type 'menu-form-control
                   :default "auto" :domain :string :size 1 :ajax-submit-on-change? t
-                  :choice-plist '("auto" "Automatic" "sun" "Sun and fill" "headlight" "Headlight" "both" "Sun, fill and headlight"))
+                  :choice-plist '("auto" "Automatic" "sun1" "Sun, one light" "sun" "Sun and fill" "phong" "Sun and fill, per-pixel" "headlight" "Headlight" "both" "Sun, fill and headlight"))
    (detail-control :type 'menu-form-control
                    :default "fine" :domain :string :size 1 :ajax-submit-on-change? t
                    :choice-plist '("fine" "Fine" "coarse" "Coarse (lighter, for an older headset)"))
