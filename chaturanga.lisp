@@ -1927,7 +1927,9 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
    (square-size 600)
    (tile-thickness 60)
    (ground-size 10000)
-   ("Boolean. Draw the pieces; nil while the page's 3D board is hidden." pieces? t))
+   ("Boolean. Draw the pieces; nil while the page's 3D board is hidden." pieces? t)
+   ("Keyword. The pieces' mesh: :fine (about 45,000 triangles a set) or :coarse (about
+22,000, for an older headset)." detail :fine))
   :computed-slots
   ((occupied (let ((out nil))
                (dotimes (i 64 (nreverse out))
@@ -1967,7 +1969,7 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                                      (the drawn)))
            :sequence (:size (length (the drawn)))
            :square-size (the square-size)
-           :detail :fine
+           :detail (the detail)
            :white? (eq :white (cs-color (cdr (nth (the-child index) (the drawn)))))
            :center (let ((sq (car (nth (the-child index) (the drawn)))))
                      (if sq
@@ -2207,6 +2209,17 @@ if(navigator.xr&&navigator.xr.requestSession&&!navigator.xr.chess3dFloor){
   var of=(o.optionalFeatures||[]).slice();if(of.indexOf('local-floor')<0){of.push('local-floor');}o.optionalFeatures=of;
   return rqs.call(this,mode,o);};
  navigator.xr.chess3dFloor=true;}
+/* fixed foveation on the session's layer (public-14): the Quest browser draws the edges of each
+   eye at lower resolution, its cheapest GPU saving; where the layer has no such field, nothing */
+st.foveation=null;
+if(window.XRWebGLLayer&&!window.XRWebGLLayer.chess3dFov){
+ var XL=window.XRWebGLLayer;
+ var XW=function(s,gl,o){var l=new XL(s,gl,o);
+  try{if('fixedFoveation' in l){l.fixedFoveation=1;st.foveation=l.fixedFoveation;}else{st.foveation='none';}}catch(e){st.foveation='error';}
+  return l;};
+ XW.prototype=XL.prototype;XW.chess3dFov=true;
+ try{XW.getNativeFramebufferScaleFactor=XL.getNativeFramebufferScaleFactor;}catch(e){}
+ try{window.XRWebGLLayer=XW;}catch(e){}}
 if(window.XRSession&&XRSession.prototype.requestReferenceSpace&&!XRSession.prototype.chess3dRS){
  var rrs=XRSession.prototype.requestReferenceSpace;
  XRSession.prototype.requestReferenceSpace=function(type){var sess=this,args=arguments;
@@ -2364,11 +2377,6 @@ function setup(scene,cont,nodes){
   for(q=0;q<RN;q++){var q1=(q+1)%RN;[2*q,2*q+1,2*q1+1,2*q1,-1].forEach(function(n){RI.push(n);});}
   rc.point=RP;rf.coord=rc;rf.coordIndex=RI;rf.solid=false;rsh.appearance=ra;rsh.geometry=rf;
   rsw.children.push(rsh);rt.children.push(rsw);scene.rootNodes.push(rt);UI.ring={sw:rsw,tf:rt};}catch(x){rec(x);}
- /* light from above in the scene's own y-up frame: X_ITE's headlight is switched off in navTick */
- var nl=0;[[[-0.35,-1,-0.45],0.95],[[0.5,-0.25,0.8],0.45]].forEach(function(L){
-  try{var dl=mk('DirectionalLight');dl.direction=vec(L[0][0],L[0][1],L[0][2]);dl.intensity=L[1];dl.global=true;
-   scene.rootNodes.push(dl);nl++;}catch(x){rec(x);}});
- st.lights=nl;
  for(var d=0;d<64;d++){(function(d){
   var pt=tf(sqX(d),sqY(d),3),pts=mk('TouchSensor'),pb=mk('Shape'),pa=mk('Appearance'),pm=mk('Material'),bx=mk('Box');
   pm.transparency=1;pa.material=pm;bx.size=vec(590,590,6);pb.appearance=pa;pb.geometry=bx;pts.enabled=false;
@@ -2481,6 +2489,28 @@ function pieceTick(){
   var ok=(st.pieces()===PW)&&lastPly!==null&&ply!==null&&parseInt(ply,10)===parseInt(lastPly,10)+1;
   reconcile(w,ok);PW=w;refresh();}
  lastPly=ply;}
+/* the console's warnings and errors, the last 12 (X_ITE reports a shader it could not build there),
+   and the 3D diagnostics readout under the pane, filled only while it is open (public-14) */
+st.log=[];
+(function(){var keep=function(kind){var f=console[kind];if(!f||f.chess3d){return;}
+  var g=function(){try{var s=[].map.call(arguments,function(a){return (a&&a.message)?a.message:String(a);}).join(' ');
+    if(s.indexOf('does not match component')<0){st.log.push(kind+': '+s.slice(0,240));if(st.log.length>12){st.log.shift();}}}catch(e){}
+   return f.apply(console,arguments);};g.chess3d=true;console[kind]=g;};keep('warn');keep('error');})();
+function diagTick(){var d=document.getElementById('chess-3d-diag');if(!d||!d.open){return;}
+ var o=document.getElementById('chess-3d-diag-out');if(!o){return;}
+ var v=vp(),b=v&&v.browser,gl=null,ren='?',ver='?',sh='?',xv='?';
+ try{gl=b&&b.getContext?b.getContext():null;}catch(e){}
+ try{if(gl){ver=gl.getParameter(gl.VERSION);var x=gl.getExtension('WEBGL_debug_renderer_info');ren=x?gl.getParameter(x.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);}}catch(e){}
+ try{sh=b.getBrowserOption('Shading');}catch(e){}
+ try{xv=(window.X3D&&(X3D.VERSION||(X3D.getBrowser&&X3D.getBrowser().version)))||'?';}catch(e){}
+ var ua=(navigator.userAgent||'').match(/OculusBrowser[/][0-9.]+|Edg[/][0-9.]+|Chrome[/][0-9.]+|Firefox[/][0-9.]+|Version[/][0-9.]+ Safari/);
+ var lines=['device: '+(ua?ua[0]:'?')+(/Quest/.test(navigator.userAgent||'')?' (Quest)':''),
+  'WebGL: '+ver+' on '+ren,'X_ITE: '+xv+', shading '+sh,
+  'lighting: '+st.lightMode+', sun and fill '+(st.lightsOn?'on':'off')+' ('+st.lights+' lights), headlight '+(st.headlight?'on':'off'),
+  'sky: '+(st.sky?st.sky.split('/').pop():'none')+', Backgrounds turned off '+(st.skyBackgroundsOff||0)+', foveation '+st.foveation,
+  'last 3D error: '+(st.lastError||'none'),
+  'console ('+st.log.length+'):'].concat(st.log.length?st.log:['(nothing)']);
+ var t=lines.join(String.fromCharCode(10));if(o.textContent!==t){o.textContent=t;}}
 function navTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
  var scene=v.browser.currentScene;if(!scene){return;}
  var nd=v.opts&&v.opts.navDef;if(!nd){return;}
@@ -2488,7 +2518,7 @@ function navTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
  var want=xrOn()?[0.25,1.6,0.75]:[250,1600,750],cur=ni.avatarSize,same=!!cur&&cur.length===3;
  if(same){for(var i=0;i<3;i++){if(Math.abs(cur[i]-want[i])>1e-6){same=false;break;}}}
  if(!same){ni.avatarSize=new X3D.MFFloat(want[0],want[1],want[2]);}
- if(ni.headlight!==false){ni.headlight=false;}}
+ var hl=(lightMode()==='headlight'||lightMode()==='both');if(ni.headlight!==hl){ni.headlight=hl;}st.headlight=hl;}
 var seatKey=null,seatOpts=null,seatScene=null,xrWorld=null,seatOn=false,seatY=0;
 st.seat='';
 /* the headset seat, from the size heading's data-xr: S Y Z EYE */
@@ -2594,27 +2624,84 @@ function skyMat(n,d){if(!n||d>5){return null;}
   if(ks[i]==='children'){for(var j=0;j<c.length;j++){var m=skyMat(c[j],d+1);if(m){return m;}}}
   else{var m2=skyMat(c,d+1);if(m2){return m2;}}}
  return null;}
+/* public-14: the sky is GEOMETRY, six unlit textured quads inside the world 40 m out, not an X3D
+   Background.  On a Quest 2 in a headset session X_ITE 16.2.0's Background drawing (drawSphere
+   and drawCube) threw 'Cannot read properties of undefined (reading mode)' every so often, and
+   the board came back unlit; the quads are drawn by the ordinary Shape path, as the pieces are.
+   The box is built once a scene (bboxSize small, so viewAll and the reset do not fit it), white
+   with no sky; once it stands, every Background's transparency is 1, so X_ITE never draws one. */
+var SKYG={scene:null,tf:null,aps:[],tex:[]};
+/* light from above in the scene's own y-up frame (X_ITE's headlight is switched off in navTick):
+   added to whatever scene X_ITE holds, by a tick of its own -- not only once the pieces are set
+   up, so no scene is ever drawn unlit (public-14: black after a headset session on a Quest 2,
+   and black on the unseated landing) */
+var LT={scene:null,nodes:[]};st.lights=0;st.lightMode='';st.headlight=null;
+/* the lighting (public-14): the size heading's data-light, 'auto' unless the page's Lighting menu
+   says otherwise.  Auto is the sun and fill on a desktop, and X_ITE's headlight in the Quest
+   browser, where the board and pieces came out black under the sun and fill (Quest 2 and Quest
+   3, 2026-11-27) and were lit under the headlight in the earlier headset passes.  Both at once
+   washes a desktop out, so it is only a setting to try */
+function lightMode(){var h=document.getElementById('chess-3d-size'),m=h?(h.getAttribute('data-light')||'auto'):'auto';
+ if(m==='auto'){m=/OculusBrowser|Quest/i.test(navigator.userAgent||'')?'headlight':'sun';}st.lightMode=m;return m;}
+function lightTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
+ var scene=v.browser.currentScene;if(!scene){return;}
+ if(LT.scene!==scene){var nl=0;LT.nodes=[];[[[-0.35,-1,-0.45],0.95],[[0.5,-0.25,0.8],0.45]].forEach(function(L){
+   try{var dl=scene.createNode('DirectionalLight');dl.direction=vec(L[0][0],L[0][1],L[0][2]);dl.intensity=L[1];dl.global=true;
+    scene.rootNodes.push(dl);LT.nodes.push(dl);nl++;}catch(x){rec(x);}});
+  LT.scene=scene;st.lights=nl;}
+ var on=(lightMode()==='sun'||lightMode()==='both');
+ LT.nodes.forEach(function(dl){try{if(dl.on!==on){dl.on=on;}}catch(e){}});st.lightsOn=on;}
+function skyBox(scene,world){if(SKYG.scene===scene&&SKYG.tf){return SKYG;}
+ var H=40000,L=function(p){return vec(p[0]*H,-p[2]*H,p[1]*H);};
+ /* corners in the scene's y-up root frame (front is -Z, toward Black), texture (0,0)(1,0)(1,1)(0,1);
+    the world turns them z-up: (x,y,z) is (x,-z,y) in it */
+ var Q=[[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1]],[[1,-1,1],[-1,-1,1],[-1,1,1],[1,1,1]],
+        [[-1,-1,1],[-1,-1,-1],[-1,1,-1],[-1,1,1]],[[1,-1,-1],[1,-1,1],[1,1,1],[1,1,-1]],
+        [[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1]],[[-1,-1,1],[1,-1,1],[1,-1,-1],[-1,-1,-1]]];
+ var tf=scene.createNode('Transform');tf.translation=vec(0,0,1600);tf.bboxCenter=vec(0,0,0);tf.bboxSize=vec(1,1,1);
+ var aps=[],tex=[];
+ Q.forEach(function(q){var sh=scene.createNode('Shape'),ap=scene.createNode('Appearance'),m=scene.createNode('UnlitMaterial'),
+   tx=scene.createNode('ImageTexture'),fs=scene.createNode('IndexedFaceSet'),co=scene.createNode('Coordinate'),tc=scene.createNode('TextureCoordinate');
+   co.point=new X3D.MFVec3f(L(q[0]),L(q[1]),L(q[2]),L(q[3]));
+   tc.point=new X3D.MFVec2f(new X3D.SFVec2f(0,0),new X3D.SFVec2f(1,0),new X3D.SFVec2f(1,1),new X3D.SFVec2f(0,1));
+   fs.coord=co;fs.texCoord=tc;fs.coordIndex=new X3D.MFInt32(0,1,2,3,-1);fs.solid=false;
+   tx.repeatS=false;tx.repeatT=false;m.emissiveColor=col(1,1,1);
+   ap.material=m;sh.appearance=ap;sh.geometry=fs;tf.children.push(sh);aps.push(ap);tex.push(tx);});
+ world.children.push(tf);
+ SKYG.scene=scene;SKYG.tf=tf;SKYG.aps=aps;SKYG.tex=tex;return SKYG;}
+/* every Background in the scene, wherever it stands (GWL's white one is not a root node), to a
+   depth of 6; kept per scene, so the walk is done once */
+var BGS={scene:null,list:[]};
+function skyBgsOff(scene,v){
+ if(BGS.scene!==scene){var all=[];
+  var walk=function(n,d){if(!n||d>6){return;}var t='';try{t=n.getNodeTypeName();}catch(e){return;}
+   if(t==='Background'||t==='TextureBackground'){if(all.indexOf(n)<0){all.push(n);}return;}
+   var c=null;try{c=n.children;}catch(e){}if(c){for(var j=0;j<c.length;j++){walk(c[j],d+1);}}};
+  for(var i=0;i<scene.rootNodes.length;i++){walk(scene.rootNodes[i],0);}
+  BGS.scene=scene;BGS.list=all;}
+ var n=0;BGS.list.forEach(function(b){try{if(b.transparency!==1){b.transparency=1;}n++;}catch(e){}});return n;}
 function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
  var scene=v.browser.currentScene;if(!scene){return;}
  var h=document.getElementById('chess-3d-size');if(!h){return;}
  var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');
- var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'';
- if(scene===SKY.scene&&k===SKY.key){return;}
  var wd=v.opts&&v.opts.worldDef,world=null;if(wd){try{world=scene.getNamedNode(wd);}catch(e){}}
  var gnd=null;try{gnd=world.children[1].children[0].children[0];}catch(e){}if(!gnd){return;}
- if(scene!==SKY.scene){SKY.node=null;SKY.mat=skyMat(gnd,0);SKY.orig=null;
+ var G=skyBox(scene,world);
+ st.skyBackgroundsOff=skyBgsOff(scene,v);
+ var s=(xrOn()&&isTable())?10:1;var sc=G.tf.scale;if(!sc||sc.x!==s){G.tf.scale=vec(s,s,s);}
+ var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'';
+ if(scene===SKY.scene&&k===SKY.key){return;}
+ if(scene!==SKY.scene){SKY.mat=skyMat(gnd,0);SKY.orig=null;
   if(SKY.mat){var c=SKY.mat.diffuseColor;SKY.orig=[c.r,c.g,c.b];}}
- if(SKY.node){SKY.node.set_bind=false;try{scene.removeRootNode(SKY.node);}catch(e){}SKY.node=null;}
  var a=k.split(' ').filter(Boolean);
  SKY.scene=scene;SKY.key=k;st.sky='';
+ G.aps.forEach(function(ap){ap.texture=null;});
  if(a.length===4){
   if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[1],+a[2],+a[3]);}
-  skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k||SKY.node){return;}
-   try{var b=scene.createNode('Background');
-    for(var i=0;i<6;i++){b[FACES[i]+'Url']=new X3D.MFString(u[i]);}
-    scene.rootNodes.push(b);b.set_bind=true;SKY.node=b;st.sky=a[0];}catch(e){rec(e);}});}
+  skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k){return;}
+   try{for(var i=0;i<6;i++){G.tex[i].url=new X3D.MFString(u[i]);G.aps[i].texture=G.tex[i];}st.sky=a[0];}catch(e){rec(e);}});}
  else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}}
-function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
+function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{lightTick();}catch(e){rec(e);}try{diagTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
 var moQ=false;
 try{new MutationObserver(function(rs){
   if(rs.every(function(r){var t=r.target;return t&&t.closest&&t.closest('#chess-3d-error,#chess-3d-fps');})){return;}
@@ -2907,7 +2994,12 @@ empty for no sky."
         (str (the view3d-section div))
         (:div :id "chess-3d-wrap" (str (the view3d-card))
           (:div :id "chess-3d-error" :style "display:none;color:#b91c1c;font-size:13px;margin:-20px 0 16px 0")
-          (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0"))
+          (:div :id "chess-3d-fps" :style "display:none;color:#4b5563;font-size:13px;margin:-12px 0 16px 0")
+          ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)
+          (:details :id "chess-3d-diag" :style *cs-details-style*
+            (:summary :style "cursor:pointer;font-weight:bold" "3D diagnostics and lighting")
+            (:div :style "max-width:420px;margin-top:8px" (str (the light-form)))
+            (:pre :id "chess-3d-diag-out" :style "white-space:pre-wrap;font-size:13px;color:#374151;margin-top:8px")))
         (:details :style *cs-details-style*
           (:summary :style "cursor:pointer;font-weight:bold" "Experiment: computer against computer")
           (:div :style "padding-top:10px"
@@ -2949,12 +3041,14 @@ empty for no sky."
       (:div :id "chess-size-field"
         (str (the (param-field "Size in a headset" (the xr-size-control)))))
       (:div :id "chess-sky-field"
-        (str (the (param-field "Sky" (the sky-control)))))))
+        (str (the (param-field "Sky" (the sky-control)))))
+      (:div :id "chess-detail-field"
+        (str (the (param-field "3D detail" (the detail-control)))))))
    (view3d-html
     ;; the 3D card stays in the page; this section only shows or hides it and the size menu
     (if (the show-3d-control value)
         ""
-        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-size-field,#chess-sky-field{display:none}"))))
+        (with-lhtml-string () (:style "#chess-3d-wrap,#chess-size-field,#chess-sky-field,#chess-detail-field{display:none}"))))
    (view3d-head-html
     (with-lhtml-string ()
       ;; data-xr, read by the page's script for the headset: world scale, the world
@@ -2963,6 +3057,7 @@ empty for no sky."
       (:h3 :class "text-lg font-medium text-gray-900" :id "chess-3d-size"
            :data-xr (if (the table-top?) "0.0001 0.758 -0.65 1.2" "0.001 0.08 -3.4 1.6")
            :data-sky (cs-sky-data (the sky-control value))
+           :data-light (the light-control value)
            (str (if (the table-top?) "Table-top chess, 1:10" "Park chess, life size")))
       (:p :class "text-sm text-gray-600"
           (str (if (the table-top?)
@@ -2982,6 +3077,9 @@ empty for no sky."
    (join-form
     (with-form-string (:class "grid gap-6")
       (str (the (param-field "or join a table by its name" (the table-control))))))
+   (light-form
+    (with-form-string (:class "grid gap-6")
+      (str (the (param-field "Lighting" (the light-control))))))
    (computer-form
     (with-form-string (:class "grid gap-6")
       (str (the (param-field "Computer strength" (the strength-control))))))
@@ -3409,6 +3507,12 @@ empty for no sky."
    (xr-size-control :type 'menu-form-control
                     :default "park" :domain :string :size 1 :ajax-submit-on-change? t
                     :choice-plist '("park" "Park, life size" "table" "Table-top, 1:10"))
+   (light-control :type 'menu-form-control
+                  :default "auto" :domain :string :size 1 :ajax-submit-on-change? t
+                  :choice-plist '("auto" "Automatic" "sun" "Sun and fill" "headlight" "Headlight" "both" "Sun, fill and headlight"))
+   (detail-control :type 'menu-form-control
+                   :default "fine" :domain :string :size 1 :ajax-submit-on-change? t
+                   :choice-plist '("fine" "Fine" "coarse" "Coarse (lighter, for an older headset)"))
    (sky-control :type 'menu-form-control
                 :default "park-midday" :domain :string :size 1 :ajax-submit-on-change? t
                 :choice-plist (append (loop for s in *cs-skies* append (list (first s) (second s)))
@@ -3425,6 +3529,7 @@ empty for no sky."
              :placement (or (the scene-placement) (cs-start-placement))
              ;; the pieces go into the scene only while the 3D board is shown: a 2D or phone
              ;; visitor's page stays as small as public-9's (in-house, public-11)
-             :pieces? (the show-3d-control value))
+             :pieces? (the show-3d-control value)
+             :detail (if (equal (the detail-control value) "coarse") :coarse :fine))
    (view3d-section :type 'base-html-div :inner-html (the view3d-html))
    (beat-section :type 'base-html-div :inner-html (the beat-html))))
