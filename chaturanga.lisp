@@ -1051,12 +1051,11 @@ ones until there is room for ROOM more under the cap."
 ;;; batten-pieces.lisp (sha256 226e46a4170f6ab601eb0fd69c0bd965111dcb8420735ff572cc14d9e24b2176)
 ;;; and staunton.lisp (sha256 d04de2bb920b83c55bf8fab12f9c63215ef2429e5d3ecee6279c8047002fa770),
 ;;; pasted below without their in-package lines.  44,856 triangles for 32 pieces at :fine.
-;;; Changed in-house since (each change marked "in-house, 2026-11-27"): the x3d lens writes
-;;; IndexedTriangleSets in shorter numbers, keeps each kind's text in *bp-x3d-cache*, and
-;;; says why no mesh is shared between pieces (bp-n2 and *bp-x3d-cache* are new); the
-;;; lens's group and shape writers are plain functions (bp-x3d-group, bp-x3d-shape), not
-;;; output functions, and bp-tube's two unused bindings are gone, so the lab's cold
-;;; compile is quiet (public-12).
+;;; Changed in-house since: bp-tube's two unused bindings are gone, so the lab's cold
+;;; compile is quiet (public-12); and from public-18 the server draws no piece at all.  The
+;;; x3d lens (and its writers, *bp-x3d-cache*) is gone: cs-piece-json writes each kind's
+;;; meshes as JSON, two files (pieces-fine.json, pieces-coarse.json) served by the lab's
+;;; files door, and the page's script builds every piece from them.
 
 ;;; batten-pieces.lisp -- chess pieces as Batten NURBS surfaces, for Chaturanga.
 ;;;
@@ -1256,8 +1255,10 @@ tolerance mesh has its own slot).")
                 ("List of (u v), or nil. A closed clockwise polyline cut out of the surface."
                  hole nil))
   :computed-slots
-  (("List (points triangles normals): Batten's tessellation at MESH-TOLERANCE with the
-surface's own normal at each vertex (N_TessTrimmedSrf with normals), less HOLE."
+  (("List (points triangles normals uvs): Batten's tessellation at MESH-TOLERANCE with the
+surface's own normal at each vertex (N_TessTrimmedSrf with normals), less HOLE, and each
+vertex's (u v) as Batten gives them (lengths along the surface, about mm at park size; kept
+for the pieces' textures, public-18)."
     tolerance-mesh
     (multiple-value-bind (pts tris uv nrm)
         (surf::with-batten (bp-surface-mesh)
@@ -1271,38 +1272,67 @@ surface's own normal at each vertex (N_TessTrimmedSrf with normals), less HOLE."
                                               collect (batten::%parameter-line
                                                        (to-double-float (first a)) (to-double-float (second a))
                                                        (to-double-float (first b)) (to-double-float (second b))))))))))
-      (declare (ignore uv))
       (let ((n (array-dimension pts 0)))
         (list (let ((v (make-array n)))
                 (dotimes (i n v) (setf (svref v i) (make-vector (aref pts i 0) (aref pts i 1) (aref pts i 2)))))
               (loop for j below (array-dimension tris 0)
                     collect (list (aref tris j 0) (aref tris j 1) (aref tris j 2)))
               (let ((v (make-array n)))
-                (dotimes (i n v) (setf (svref v i) (make-vector (aref nrm i 0) (aref nrm i 1) (aref nrm i 2)))))))))))
+                (dotimes (i n v) (setf (svref v i) (make-vector (aref nrm i 0) (aref nrm i 1) (aref nrm i 2)))))
+              (let ((v (make-array n)))
+                (dotimes (i n v) (setf (svref v i) (list (aref uv i 0) (aref uv i 1)))))))))))
 
-(defun bp-weld (verts tris &optional normals (eps 0.05d0))
+(defun bp-weld (verts tris &optional normals uvs (eps 0.05d0))
   "VERTS (a vector of points) and TRIS (lists of three indexes) with coincident
 vertices merged and the triangles that collapse dropped: (values points tris
-normals), the NORMALS of merged vertices summed."
-  (let ((table (make-hash-table :test #'equal)) (map (make-array (length verts)))
+normals uvs), the NORMALS of vertices at one place summed.  With UVS (a vector of (u v)),
+vertices merge only where their (u v) agree too: the two at a revolved surface's seam
+(v at its end and at its start) stay apart, so a texture does not smear across it, and
+both get the normal summed over the place (public-18)."
+  (let ((table (make-hash-table :test #'equal)) (places (make-hash-table :test #'equal))
+        (map (make-array (length verts)))
         (out (make-array 0 :adjustable t :fill-pointer t))
-        (sums (make-array 0 :adjustable t :fill-pointer t)))
+        (out-uv (make-array 0 :adjustable t :fill-pointer t))
+        (place-of (make-array 0 :adjustable t :fill-pointer t)))
     (dotimes (i (length verts))
       (let* ((p (svref verts i))
-             (key (list (round (get-x p) eps) (round (get-y p) eps) (round (get-z p) eps)))
+             (at (list (round (get-x p) eps) (round (get-y p) eps) (round (get-z p) eps)))
+             (uv (and uvs (svref uvs i)))
+             (key (if uv (list* (round (first uv) 0.01d0) (round (second uv) 0.01d0) at) at))
              (j (gethash key table)))
         (unless j
           (setf j (fill-pointer out) (gethash key table) j)
-          (vector-push-extend p out) (vector-push-extend (list 0d0 0d0 0d0) sums))
+          (vector-push-extend p out)
+          (vector-push-extend uv out-uv)
+          (vector-push-extend at place-of))
         (setf (svref map i) j)
         (when normals
-          (let ((s (aref sums j)) (q (svref normals i)))
+          (let ((s (or (gethash at places) (setf (gethash at places) (list 0d0 0d0 0d0))))
+                (q (svref normals i)))
             (incf (first s) (get-x q)) (incf (second s) (get-y q)) (incf (third s) (get-z q))))))
     (values (coerce out 'simple-vector)
             (loop for tri in tris
                   for (a b c) = (mapcar (lambda (i) (svref map i)) tri)
-                  unless (or (= a b) (= b c) (= a c)) collect (list a b c))
-            (when normals (map 'simple-vector (lambda (s) (apply #'bp-v s)) sums)))))
+                  ;; collapsed where two corners share a place, whatever their (u v): the
+                  ;; slivers along a seam and at a pole have no area
+                  unless (or (equal (aref place-of a) (aref place-of b)) (equal (aref place-of b) (aref place-of c))
+                             (equal (aref place-of a) (aref place-of c)))
+                    collect (list a b c))
+            (when normals (map 'simple-vector (lambda (at) (apply #'bp-v (gethash at places))) place-of))
+            (when uvs (coerce out-uv 'simple-vector)))))
+
+(defun bp-plane-uvs (points normals)
+  "(u v) for each of POINTS, a flat face's, in mm in its own plane: the two coordinates
+left when the axis its first of NORMALS leans on most is dropped (public-18)."
+  (let* ((n (and (plusp (length normals)) (svref normals 0)))
+         (ax (if (null n) 2
+                 (let ((x (abs (get-x n))) (y (abs (get-y n))) (z (abs (get-z n))))
+                   (cond ((and (>= x y) (>= x z)) 0) ((>= y z) 1) (t 2))))))
+    (map 'simple-vector (lambda (p) (ecase ax
+                                      (0 (list (get-y p) (get-z p)))
+                                      (1 (list (get-x p) (get-z p)))
+                                      (2 (list (get-x p) (get-y p)))))
+         points)))
 
 (defun bp-fix-normals (points tris normals &key (max-angle 40))
   "Unit vertex normals for the mesh: the surface's own (NORMALS, Batten's), turned to
@@ -1336,15 +1366,6 @@ pole, a sharp wall) or more than MAX-ANGLE degrees off, the face normal itself."
     padati 6d0 ratha 9.75d0 ashva 11.5d0 gaja 14d0 mantri 7d0 raja 9.75d0)
   "Plist: piece type -> its :fine chord tolerance in mm at park size, the smallest that
 keeps the piece within its triangle budget (bp-tune in bp-export.lisp writes the values).")
-
-(defun bp-n2 (x)
-  "X to two places, without trailing zeros: 0.5 -> \"0.5\", 1.0 -> \"1\", -0.001 -> \"0\"."
-  (let ((s (string-right-trim "." (string-right-trim "0" (format nil "~,2f" x)))))
-    (if (string= s "-0") "0" s)))
-
-(defparameter *bp-x3d-cache* (make-hash-table :test #'equal #+sbcl :synchronized #+sbcl t)
-  "The X3D text of each piece's Group content by (type scale heading tolerance color);
-made afresh at each load of this file (in-house, 2026-11-27).")
 
 (defvar *bp-mesh-cache*(make-hash-table :test #'equal #+sbcl :synchronized #+sbcl t)
   "Meshes at the origin by (type scale heading tolerance); clrhash it after changing a
@@ -1382,21 +1403,26 @@ park-size frame, its patches." parts nil)
 frame (the walls of a cut), meshed as given; each face has its own vertices, so its
 edges stay sharp.  A face with a SHADE is drawn apart, in the piece's color times SHADE
 (a cut reads dark from its own shadow, which X_ITE does not draw)." flat-faces nil)
-   ("List of (points triangles normals shade): the shaded flat faces in the piece's frame."
+   ("List of (points triangles normals shade uvs): the shaded flat faces in the piece's frame,
+each vertex's (u v) in its face's plane (bp-plane-uvs)."
     local-shaded
     ;; one Shape per shade: faces of the same shade are merged
     (let ((by-shade nil))
       (loop for (v p n shade) in (the flat-faces)
             when shade
-              do (let ((entry (or (assoc shade by-shade) (car (push (list shade nil nil nil 0) by-shade)))))
-                   (destructuring-bind (sh points tris normals base) entry
+              do (let ((entry (or (assoc shade by-shade) (car (push (list shade nil nil nil 0 nil) by-shade)))))
+                   (destructuring-bind (sh points tris normals base uvs) entry
                      (declare (ignore sh))
-                     (setf (second entry) (append points (map 'list (lambda (q) (the (xf q))) v))
-                           (third entry) (append tris (mapcar (lambda (tri) (mapcar (lambda (i) (+ i base)) tri)) p))
-                           (fourth entry) (append normals (map 'list (lambda (q) (bp-unit (the (xf q)))) n))
-                           (fifth entry) (+ base (length v))))))
-      (loop for (shade points tris normals) in (nreverse by-shade)
-            collect (list (coerce points 'simple-vector) tris (coerce normals 'simple-vector) shade))))
+                     (let ((xv (map 'list (lambda (q) (the (xf q))) v))
+                           (xn (map 'list (lambda (q) (bp-unit (the (xf q)))) n)))
+                       (setf (second entry) (append points xv)
+                             (third entry) (append tris (mapcar (lambda (tri) (mapcar (lambda (i) (+ i base)) tri)) p))
+                             (fourth entry) (append normals xn)
+                             (fifth entry) (+ base (length v))
+                             (sixth entry) (append uvs (coerce (bp-plane-uvs (coerce xv 'simple-vector) (coerce xn 'simple-vector)) 'list)))))))
+      (loop for (shade points tris normals nil uvs) in (nreverse by-shade)
+            collect (list (coerce points 'simple-vector) tris (coerce normals 'simple-vector) shade
+                          (coerce uvs 'simple-vector)))))
    ("The same, in global coordinates."
     shaded-meshes (let ((c (the center)))
                     (loop for (v p n shade) in (the local-shaded)
@@ -1428,22 +1454,24 @@ edges stay sharp.  A face with a SHADE is drawn apart, in the piece's color time
                                        collect (mapcar (lambda (sec) (cdr (nth j sec))) sections))))))
             (the all-patches)))
 
-   ("List of (points triangles normals), one per group, the points relative to its
-group's pivot and the normals each surface's own (bp-fix-normals)."
+   ("List of (points triangles normals uvs), one per group, the points relative to its
+group's pivot, the normals each surface's own (bp-fix-normals), and each vertex's (u v):
+Batten's on a surface, the face's own plane on a flat face (bp-plane-uvs)."
     local-meshes
     (let ((key (list (class-name (class-of self)) (the s) (the heading) (the mesh-tolerance))))
       (or (gethash key *bp-mesh-cache*)
           (setf (gethash key *bp-mesh-cache*)
                 (loop for g below (length (the groups))
                       for pivot in (the pivots)
-                      collect (let ((points nil) (tris nil) (normals nil) (base 0))
+                      collect (let ((points nil) (tris nil) (normals nil) (uvs nil) (base 0))
                                 (loop for surface in (list-elements (the surfaces))
                                       for sg in (the surface-group)
                                       when (= sg g)
-                                        do (multiple-value-bind (v p n)
+                                        do (multiple-value-bind (v p n uv)
                                                (apply #'bp-weld (the-object surface tolerance-mesh))
                                              (push (map 'simple-vector (lambda (q) (bp- q pivot)) v) points)
                                              (push (bp-fix-normals v p n) normals)
+                                             (push uv uvs)
                                              (dolist (tri p) (push (mapcar (lambda (i) (+ i base)) tri) tris))
                                              (incf base (length v))))
                                 ;; the body's flat faces (a cut's walls), each with its own normals
@@ -1451,12 +1479,16 @@ group's pivot and the normals each surface's own (bp-fix-normals)."
                                   (dolist (flat (remove-if #'fourth (the flat-faces)))
                                     (destructuring-bind (v p n &optional shade) flat
                                       (declare (ignore shade))
-                                      (push (map 'simple-vector (lambda (q) (the (xf q))) v) points)
-                                      (push (map 'simple-vector (lambda (q) (bp-unit (the (xf q)))) n) normals)
+                                      (let ((xv (map 'simple-vector (lambda (q) (the (xf q))) v))
+                                            (xn (map 'simple-vector (lambda (q) (bp-unit (the (xf q)))) n)))
+                                        (push xv points)
+                                        (push xn normals)
+                                        (push (bp-plane-uvs xv xn) uvs))
                                       (dolist (tri p) (push (mapcar (lambda (i) (+ i base)) tri) tris))
                                       (incf base (length v)))))
                                 (list (apply #'concatenate 'simple-vector (nreverse points)) (nreverse tris)
-                                      (apply #'concatenate 'simple-vector (nreverse normals)))))))))
+                                      (apply #'concatenate 'simple-vector (nreverse normals))
+                                      (apply #'concatenate 'simple-vector (nreverse uvs)))))))))
 
    ("(points triangles normals) of the whole piece at rest, points in global coordinates."
     mesh (let ((points nil) (tris nil) (normals nil) (base 0) (c (the center)))
@@ -1503,77 +1535,65 @@ and turned by HEADING."
              :control-points (getf (nth (the-child index) (the surface-specs)) :control-points)
              :weights (getf (nth (the-child index) (the surface-specs)) :weights))))
 
-(define-lens (x3d bp-piece) ()
-  :output-functions
-  ((shape
-    ()
-    ;; the body's Shape, then each part's Shape in a Transform at its pivot (named by a
-    ;; MetadataString); coordinates relative to the piece's center, or to the pivot.
-    ;; The text is written once per kind, color, size and detail and kept in
-    ;; *bp-x3d-cache* (in-house, 2026-11-27).  Every piece carries its own meshes: X_ITE
-    ;; 16.2.0's pointer sensors do not answer for a piece whose Group, IndexedFaceSet, or
-    ;; even only Coordinate and Normal is a USE of another piece's (the chess rig, P4b), so
-    ;; DEF/USE, which would cut the scene from 1.6 MB to 0.68 MB, is not used.
-    ;; The writing is done by functions of this file's own (bp-x3d-group, bp-x3d-shape),
-    ;; not by further output functions of the lens: those are methods on gdl-output
-    ;; generics that exist only once the lens is loaded, so a cold compile (the lab's)
-    ;; warned of them as undefined.
-    (let ((key (list (class-name (class-of self)) (the s) (the heading) (the mesh-tolerance) (the color))))
-      (write-string (or (gethash key *bp-x3d-cache*)
-                        (setf (gethash key *bp-x3d-cache*)
-                              (with-output-to-string (*stream*) (bp-x3d-group self))))
-                    *stream*)))))
-
-(defun bp-x3d-group (piece)
-  "Write PIECE's X3D Group to *stream*: its body, its parts each in a Transform at its pivot
-(named by a MetadataString), and its shaded flat faces.  Called inside the x3d lens's
-shape, so the format is bound."
-  (cl-who:with-html-output (*stream* nil :indent nil)
-    (:|Group|
-      (loop for g in (the-object piece groups)
-            for (points tris normals) in (the-object piece local-meshes)
-            for pivot in (the-object piece pivots)
-            for i from 0
-            do (if (zerop i)
-                   (bp-x3d-shape piece points tris normals)
-                   (cl-who:htm
-                    (:|Transform| :|translation| (format nil "~,1f ~,1f ~,1f" (get-x pivot) (get-y pivot) (get-z pivot))
-                      (:|MetadataString| :|name| "part" :|value| (format nil "&quot;~a&quot;" (first g)) :|containerField| "metadata")
-                      (bp-x3d-shape piece points tris normals)))))
-      ;; shaded flat faces (a cut), each in its own darker Shape
-      (loop for (points tris normals shade) in (the-object piece local-shaded)
-            do (bp-x3d-shape piece points tris normals shade)))))
-
-(defun bp-x3d-shape (piece points tris normals &optional shade)
-  "Write one X3D Shape of PIECE to *stream*: an IndexedTriangleSet of POINTS and TRIS with
-per-vertex NORMALS from the NURBS (so a light mesh shades like the true surface), in the
-piece's material, or its color times SHADE."
-  (flet ((triples (vectors digits)
-           (with-output-to-string (out)
-             (let ((first t))
-               (map nil (lambda (p)
-                          ;; whole mm for points (park size) and two places for unit
-                          ;; normals: the text X_ITE must parse is what a scene load costs
-                          (if (= digits 1)
-                              (format out "~:[ ~;~]~d ~d ~d" first (round (get-x p)) (round (get-y p)) (round (get-z p)))
-                              (format out "~:[ ~;~]~a ~a ~a" first (bp-n2 (get-x p)) (bp-n2 (get-y p)) (bp-n2 (get-z p))))
-                          (setq first nil))
-                    vectors)))))
-    (cl-who:with-html-output (*stream* nil :indent nil)
-      (:|Shape|
-        (:|Appearance| (if shade
-                           (cl-who:htm
-                            (:|Material| :|diffuseColor|
-                              (format nil "~{~,3f~^ ~}"
-                                      (mapcar (lambda (c) (* shade c))
-                                              (subseq (coerce (lookup-color (the-object piece color)) 'list) 0 3)))))
-                           (write-the-object piece material-properties)))
-        ;; an IndexedTriangleSet: the same triangles as an IndexedFaceSet without the -1
-        ;; after each (the normals are given, so no crease angle is wanted)
-        (:|IndexedTriangleSet| :|solid| "false" :|normalPerVertex| "true"
-          :|index| (format nil "~{~{~d~^ ~}~^ ~}" tris)
-          (:|Coordinate| :|point| (triples points 1))
-          (:|Normal| :|vector| (triples normals 3)))))))
+(defun cs-piece-json (detail)
+  "The six Staunton kinds' meshes at DETAIL (:fine or :coarse), as the JSON text the page's
+script builds its 3D pieces from (public-18): the files pieces-fine.json and
+pieces-coarse.json, which the lab's files door serves, so no page holds a piece on the
+server.  Each kind faces +y (White's way; the page turns Black's half a turn) at park size:
+its groups -- the body, then each movable part with its name and pivot -- each with points
+p in whole mm relative to the group's pivot, unit normals n in hundredths (from the NURBS,
+so a light mesh shades like the true surface), texture coordinates t, each vertex's (u v)
+in whole units (Batten's lengths along the surface, about mm; split at a seam), and
+triangles i; then its shaded flat faces
+(a cut's walls), each drawn in SHADE times the piece's color.  colors gives White's and
+Black's diffuse color.  The page gives every piece nodes of its own: X_ITE 16.2.0's pointer
+sensors do not answer for a piece whose Group, IndexedFaceSet, or even only Coordinate and
+Normal is a USE of another piece's (the chess rig, P4b)."
+  (flet ((nums (out seq scale)
+           (let ((first t))
+             (map nil (lambda (p)
+                        (dolist (x (list (get-x p) (get-y p) (get-z p)))
+                          (format out "~:[,~;~]~d" first (round (* scale x)))
+                          (setq first nil)))
+                  seq)))
+         (uvs (out seq)
+           (let ((first t))
+             (map nil (lambda (uv)
+                        (format out "~:[,~;~]~d,~d" first (round (first uv)) (round (second uv)))
+                        (setq first nil))
+                  seq)))
+         (rgb (c) (format nil "[~{~,3f~^,~}]" (subseq (coerce (lookup-color c) 'list) 0 3))))
+    (with-output-to-string (out)
+      (let ((p0 (make-object 'staunton-pawn)))
+        (format out "{\"set\":\"staunton\",\"detail\":\"~(~a~)\",\"square\":600,\"colors\":{\"w\":~a,\"b\":~a},\"kinds\":{"
+                detail (rgb (the-object p0 light-color)) (rgb (the-object p0 dark-color))))
+      (loop for k in '(#\K #\Q #\R #\B #\N #\P) for kfirst = t then nil
+            do (let ((p (make-object (bp-piece-type :staunton k) :detail detail :white? t)))
+                 (format out "~:[,~;~]\"~a\":{\"groups\":[" kfirst k)
+                 (loop for g in (the-object p groups)
+                       for (points tris normals tex) in (the-object p local-meshes)
+                       for pivot in (the-object p pivots)
+                       for gfirst = t then nil
+                       do (format out "~:[,~;~]{\"name\":\"~a\",\"pivot\":[~d,~d,~d],\"p\":[" gfirst (first g)
+                                  (round (get-x pivot)) (round (get-y pivot)) (round (get-z pivot)))
+                          (nums out points 1)
+                          (write-string "],\"n\":[" out)
+                          (nums out normals 100)
+                          (write-string "],\"t\":[" out)
+                          (uvs out tex)
+                          (format out "],\"i\":[~{~{~d~^,~}~^,~}]}" tris))
+                 (write-string "],\"shaded\":[" out)
+                 (loop for (points tris normals shade tex) in (the-object p local-shaded)
+                       for sfirst = t then nil
+                       do (format out "~:[,~;~]{\"shade\":~,3f,\"p\":[" sfirst shade)
+                          (nums out points 1)
+                          (write-string "],\"n\":[" out)
+                          (nums out normals 100)
+                          (write-string "],\"t\":[" out)
+                          (uvs out tex)
+                          (format out "],\"i\":[~{~{~d~^,~}~^,~}]}" tris))
+                 (write-string "]}" out)))
+      (write-string "}}" out))))
 
 ;;; The piece types are in staunton.lisp and chaturanga.lisp; bp-piece-type maps the
 ;;; app's kind characters to them.
@@ -1931,30 +1951,13 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                          :lateral *bp-y* :dir *bp-z*))))))
 
 (define-object model (base-object)
+  ;; The board and the lawn only.  The page's script builds the pieces itself, from
+  ;; cs-piece-json's files (public-18): until then each 3D page held its pieces' X3D on the
+  ;; server, about 11.7 MB a page; the scene is now the board's 15 KB, the same for every page.
   :input-slots
-  ((placement (cs-start-placement))
-   (square-size 600)
+  ((square-size 600)
    (tile-thickness 60)
-   (ground-size 10000)
-   ("Boolean. Draw the pieces; nil while the page's 3D board is hidden." pieces? t)
-   ("Keyword. The pieces' mesh: :fine (about 45,000 triangles a set) or :coarse (about
-22,000, for an older headset)." detail :fine))
-  :computed-slots
-  ((occupied (let ((out nil))
-               (dotimes (i 64 (nreverse out))
-                 (when (svref (the placement) i) (push (cons i (svref (the placement) i)) out)))))
-   ;; Each start piece the board lacks, drawn as a spare: the page's script keeps the spares
-   ;; out of the scene, so Undo and New game find their pieces without a redraw.  None when
-   ;; the pieces are not drawn at all (in-house, public-11).
-   (spares (when (the pieces?) (cs-spares (the placement))))
-   (spares-string (map 'string (lambda (p) (if (eq (cs-color p) :white)
-                                                (cs-kind-char p)
-                                                (char-downcase (cs-kind-char p))))
-                       (the spares)))
-   ;; what the scene draws: nothing while the 3D board is hidden (the page then carries
-   ;; the board and lawn only, as small as public-9's), else the board's pieces and spares
-   (drawn (when (the pieces?)
-            (append (the occupied) (mapcar (lambda (p) (cons nil p)) (the spares))))))
+   (ground-size 10000))
   :functions
   ((square-point (i)
      (translate (the center)
@@ -1972,46 +1975,15 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
           :width (the square-size) :length (the square-size) :height (the tile-thickness)
           :center (translate (the (square-point (the-child index))) :down (/ (the tile-thickness) 2))
           :display-controls (list :color (if (oddp (+ (cs-file (the-child index)) (cs-rank (the-child index))))
-                                             :wheat :sienna)))
-   ;; the pieces on the board, then the spares (square nil), parked under the ground
-   (pieces :type (:sequence (mapcar (lambda (o) (bp-piece-type :staunton (cs-kind-char (cdr o))))
-                                     (the drawn)))
-           :sequence (:size (length (the drawn)))
-           :square-size (the square-size)
-           :detail (the detail)
-           :white? (eq :white (cs-color (cdr (nth (the-child index) (the drawn)))))
-           :center (let ((sq (car (nth (the-child index) (the drawn)))))
-                     (if sq
-                         (the (square-point sq))
-                         (translate (the center) :down 3000))))))
+                                             :wheat :sienna)))))
 
 ;;; ---------------- the page ----------------
-
-(defun cs-spares (placement)
-  "The start set's pieces that PLACEMENT lacks, one for each missing piece, in the start
-placement's order, counted by kind and color (a second queen from a promotion stands in
-for none of the missing pawns)."
-  (let ((left (remove nil (coerce placement 'list))))
-    (loop for p across (cs-start-placement)
-          when p
-            if (member p left) do (setq left (remove p left :count 1))
-            else collect p)))
 
 (defun cs-glyph (p)
   (format nil "~a~a"
           (code-char (+ #x265A (ecase (cs-kind-char p)
                                  (#\K 0) (#\Q 1) (#\R 2) (#\B 3) (#\N 4) (#\P 5))))
           (code-char #xFE0E)))
-
-(defun cs-scene-string (placement)
-  "64 characters, a1 first: K Q R B N P for White, lower case for Black, a dot for empty."
-  (let ((s (make-string 64 :initial-element #\.)))
-    (dotimes (i 64 s)
-      (let ((p (svref placement i)))
-        (when p
-          (setf (char s i) (if (eq (cs-color p) :white)
-                               (cs-kind-char p)
-                               (char-downcase (cs-kind-char p)))))))))
 
 (defparameter *cs-btn* "padding:10px 16px;min-height:44px;font-size:15px;background:#2563eb;color:#fff;border-radius:8px;border:0;cursor:pointer;margin-right:8px"
   "The page's buttons: 44 px tall at least, a finger's width on a phone.")
@@ -2073,8 +2045,9 @@ player, beside Watch (Dave, 2026-11-28: 'Also open seats').")
   "Integer. A finished game stays on the list this long after its last move.")
 (defparameter *cs-3d-watcher-cap* 20
   "Integer. Watchers of one table who may have its 3D board: each is a 3D page on the server
-(about 6.4 MB until the page builds its own pieces); past this, a new watcher's 3D board says
-it is busy and the flat board shows the game.")
+(about 0.5 MB on the server since public-18, when the page builds its own pieces; 11.7 MB
+before), and its pieces load the watcher's browser and GPU; past this, a new watcher's 3D board
+says it is busy and the flat board shows the game.")
 
 (defun cs-seat-label (seat)
   "Who sits in SEAT, for the Games list: the typed name, the computer and its strength, or nil."
@@ -2352,8 +2325,9 @@ function vec(x,y,z){return new X3D.SFVec3f(x,y,z);}
 function col(r,g,b){return new X3D.SFColor(r,g,b);}
 function place(e,i){e.n.translation=vec(sqX(i),sqY(i),0);}
 function setSw(s,on){var w=on?0:-1;if(s.whichChoice!==w){s.whichChoice=w;}}
-function takeOut(e){try{var c=PCont.children;for(var j=c.length-1;j>=0;j--){if(c[j]===e.n){c.splice(j,1);break;}}}
- catch(x){rec(x);}e.out=true;kept.push(e);}
+function unhook(e){try{var c=PCont.children;for(var j=c.length-1;j>=0;j--){if(c[j]===e.n){c.splice(j,1);break;}}}
+ catch(x){rec(x);}e.out=true;}
+function takeOut(e){unhook(e);kept.push(e);}
 function finish(){if(!animJob){return;}var a=animJob;animJob=null;st.anim=false;
  a.moves.forEach(function(m){place(m.e,m.to);});
  a.gone.forEach(function(e){if(press){pendingGone.push(e);}else{takeOut(e);}});}
@@ -2377,20 +2351,64 @@ function reconcile(w,mayAnim){finish();
  var anim=mayAnim&&moves.length>=1&&moves.length<=2&&
   !(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
  if(!anim){moves.forEach(function(m){place(m.e,m.to);});gone.forEach(takeOut);}
- needs=needs.filter(function(t){for(var j=0;j<kept.length;j++){if(chOf(kept[j])===w[t]){
-  var e=kept.splice(j,1)[0];place(e,t);try{PCont.children.push(e.n);}catch(x){rec(x);}
-  e.out=false;PM[t]=e;return false;}}return true;});
+ /* a piece wanted and not moved there: one kept from earlier (taken, or undone), else a new one */
+ needs=needs.filter(function(t){var e=null;
+  for(var j=0;j<kept.length;j++){if(chOf(kept[j])===w[t]){e=kept.splice(j,1)[0];break;}}
+  if(!e){var q=w[t],K=q.toUpperCase();e=build(PS,K,(q===K)?'w':'b');}if(!e){return true;}
+  place(e,t);try{PCont.children.push(e.n);}catch(x){rec(x);}e.out=false;PM[t]=e;return false;});
  if(anim){var tbp=document.querySelector('table.chess-board'),
   own=!!tbp&&parseInt(tbp.getAttribute('data-ply'),10)===window.chessOwnPly;animate(moves,gone,own?400:1500);}
- if(needs.length&&!asked){asked=true;st.redraws++;var b=document.getElementById('chess-redraw-3d');if(b){b.click();}}}
-function mapFrom(ds,sp){PM=[];kept=[];pendingGone=[];var j=0;
- for(var i=0;i<64;i++){var c=ds[i];if(c==='.'){PM.push(null);continue;}
-  var e=entries[j++];e.k=c.toUpperCase();e.c=(c===e.k)?'w':'b';
-  if(e.out){try{PCont.children.push(e.n);}catch(x){rec(x);}e.out=false;}
-  place(e,i);PM.push(e);}
- /* the spares the server drew under the ground (data-spares): straight into the kept pool */
- sp=sp||'';for(var s=0;s<sp.length;s++){var f=entries[j++];if(!f){break;}var q=sp[s];
-  f.k=q.toUpperCase();f.c=(q===f.k)?'w':'b';if(!f.out){takeOut(f);}}}
+ st.unbuilt=needs.length;}
+/* public-18: the page builds the pieces.  The size heading's data-pieces holds the addresses of
+   the fine and the coarse meshes (cs-piece-json: per kind, its groups' points, normals and
+   triangles, White's way, at park size), data-detail which one; fetched once 3D is shown, then
+   every piece is made here, with nodes of its own (X_ITE's pointer sensors do not answer for a
+   USE of another piece's geometry), Black's turned half a turn.  The pool keeps taken and undone
+   pieces, so nothing asks the server for the scene again */
+var MESH={},PMESH=null;st.meshes='';st.built=0;st.unbuilt=0;
+function pieceSrc(){var h=document.getElementById('chess-3d-size');if(!h){return null;}
+ var a=(h.getAttribute('data-pieces')||'').split(' ').filter(Boolean);if(a.length!==2){return null;}
+ var d=(h.getAttribute('data-detail')==='coarse')?1:0;return {detail:d?'coarse':'fine',url:a[d]};}
+function meshes(src){var M=MESH[src.url];if(M&&M.j){return M;}
+ if(M&&(M.asking||Date.now()-M.failed<10000)){return null;}
+ M=MESH[src.url]={asking:true,failed:0,j:null,kinds:{}};st.meshes='asked '+src.detail;
+ fetch(src.url,{credentials:'same-origin'}).then(function(r){if(!r.ok){throw new Error('3D pieces: '+r.status+' for '+src.detail);}return r.json();})
+  .then(function(j){M.j=j;M.asking=false;st.meshes='loaded '+src.detail;setTimeout(tick,0);},
+   function(e){M.asking=false;M.failed=Date.now();st.meshes='failed '+src.detail;rec(e);});
+ return null;}
+function kindData(M,k){if(M.kinds[k]){return M.kinds[k];}var s=M.j&&M.j.kinds&&M.j.kinds[k];if(!s){return null;}
+ function v3(a,f){var o=new X3D.MFVec3f();for(var i=0;i+2<a.length;i+=3){o.push(new X3D.SFVec3f(a[i]*f,a[i+1]*f,a[i+2]*f));}return o;}
+ function ix(a){var o=new X3D.MFInt32();for(var i=0;i<a.length;i++){o.push(a[i]);}return o;}
+ /* t: each vertex's (u v), kept for the pieces' textures; no Shape is textured yet, so no
+    TextureCoordinate is made (the Quest's texture guard is proved when textures arrive) */
+ function mesh(g,sh){return {name:g.name,pivot:g.pivot||[0,0,0],shade:sh,P:v3(g.p,1),N:v3(g.n,0.01),I:ix(g.i),t:g.t||null};}
+ var K={groups:s.groups.map(function(g){return mesh(g,1);}),shaded:(s.shaded||[]).map(function(g){return mesh(g,g.shade);})};
+ M.kinds[k]=K;return K;}
+function build(scene,k,c){var M=PMESH;if(!M||!scene){return null;}var K=kindData(M,k);if(!K){return null;}
+ var rgb=(M.j.colors&&M.j.colors[c])||[0.7,0.7,0.7];
+ function shp(g){var s=scene.createNode('Shape'),a=scene.createNode('Appearance'),m=scene.createNode('Material'),
+   t=scene.createNode('IndexedTriangleSet'),co=scene.createNode('Coordinate'),no=scene.createNode('Normal');
+  m.diffuseColor=col(rgb[0]*g.shade,rgb[1]*g.shade,rgb[2]*g.shade);a.material=m;
+  co.point=g.P;no.vector=g.N;t.solid=false;t.normalPerVertex=true;t.index=g.I;t.coord=co;t.normal=no;
+  s.appearance=a;s.geometry=t;return s;}
+ var n=scene.createNode('Transform');if(c==='b'){n.rotation=new X3D.SFRotation(0,0,1,Math.PI);}
+ K.groups.forEach(function(g,i){if(i===0){n.children.push(shp(g));return;}
+  /* a movable part, in a Transform at its pivot, named by a MetadataString */
+  var t=scene.createNode('Transform'),md=scene.createNode('MetadataString');t.translation=vec(g.pivot[0],g.pivot[1],g.pivot[2]);
+  md.name='part';md.value=new X3D.MFString(String(g.name));t.metadata=md;t.children.push(shp(g));n.children.push(t);});
+ K.shaded.forEach(function(g){n.children.push(shp(g));});
+ var e={n:n,k:k,c:c,out:true,ts:scene.createNode('TouchSensor'),ps:scene.createNode('PlaneSensor'),en:false,pen:false};
+ try{e.ps.autoOffset=false;}catch(x){}
+ e.ts.enabled=false;e.ps.enabled=false;n.children.push(e.ts);n.children.push(e.ps);
+ wire(e,cb,hov);entries.push(e);st.built++;return e;}
+function cb(node,field,fn){node.addFieldCallback(KEY,field,fn);}
+function hov(ts,kind,f){cb(ts,'isOver',function(o){var q=f();
+ if(o){st.hover={kind:kind,sq:q};}else if(st.hover&&st.hover.kind===kind&&st.hover.sq===q){st.hover=null;}});}
+function nobody(){PM=[];for(var i=0;i<64;i++){PM.push(null);}}
+/* for probes: the piece node on square i, and its Shapes' (u v) lists in the order built */
+st.node=function(i){var e=PM&&PM[i];return e?e.n:null;};
+st.uvOf=function(i){var e=PM&&PM[i];if(!e||!PMESH){return null;}var K=kindData(PMESH,e.k);
+ return K?K.groups.map(function(g){return g.t;}).concat(K.shaded.map(function(g){return g.t;})):null;};
 function go(f,t){var bs=document.querySelectorAll('.chess-moves button');var b=null;
  for(var i=0;i<bs.length;i++){if(bs[i].getAttribute('data-mv')===f+'-'+t){b=bs[i];break;}}
  if(!b){return false;}
@@ -2430,22 +2448,13 @@ function wire(e,cb,hov){
   dragAt(press.x+p.x,press.y+p.y);});
  cb(e.ts,'touchTime',function(){if(dragged){return;}var i=sqOf();
   if(i>=0){var inf=info();if(inf[i]&&inf[i].dests.length){select(i);}}});}
-function setup(scene,cont,nodes){
+function setup(scene,cont){
  function mk(n){return scene.createNode(n);}
  function tf(x,y,z){var t=mk('Transform');t.translation=vec(x,y,z);return t;}
  function shape(w,l,h,rgb,tr){var s=mk('Shape'),a=mk('Appearance'),m=mk('Material'),b=mk('Box');
   m.diffuseColor=col(rgb[0],rgb[1],rgb[2]);m.emissiveColor=col(rgb[0],rgb[1],rgb[2]);m.transparency=tr;
   a.material=m;b.size=vec(w,l,h);s.appearance=a;s.geometry=b;return s;}
  function sw(child){var s=mk('Switch');s.whichChoice=-1;s.children.push(child);cont.children.push(s);return s;}
- function cb(node,field,fn){node.addFieldCallback(KEY,field,fn);}
- function hov(ts,kind,f){cb(ts,'isOver',function(o){var q=f();
-  if(o){st.hover={kind:kind,sq:q};}else if(st.hover&&st.hover.kind===kind&&st.hover.sq===q){st.hover=null;}});}
- entries=nodes.map(function(n){
-  var e={n:n,k:'',c:'',out:false,ts:mk('TouchSensor'),ps:mk('PlaneSensor'),en:false,pen:false};
-  try{e.ps.autoOffset=false;}catch(x){}
-  e.ts.enabled=false;e.ps.enabled=false;
-  n.children.push(e.ts);n.children.push(e.ps);
-  wire(e,cb,hov);return e;});
  UI={markers:[],pads:[]};
  /* headset: the teleport marker and the comfort ring, root Transforms in the scene's own frame (metres) */
  try{var at=mk('Transform'),asw=mk('Switch'),as=mk('Shape'),aa=mk('Appearance'),am=mk('Material'),ab=mk('Box');
@@ -2552,25 +2561,24 @@ function pieceTick(){
  var wd=v.opts&&v.opts.worldDef;if(!wd){return;}
  var world=null;try{world=scene.getNamedNode(wd);}catch(e){}if(!world){return;}
  var tb=document.querySelector('table.chess-board');if(!tb){return;}
- var ds=tb.getAttribute('data-scene')||'';if(ds.length!==64){return;}
- var sp=tb.getAttribute('data-spares')||'';
- var w=wanted(),ply=tb.getAttribute('data-ply'),n=0,i;
- for(i=0;i<64;i++){if(ds[i]!=='.'){n++;}}
- var m=n+sp.length;
+ /* nothing fetched or built until the 3D board is shown; no pieces for a watcher past the cap */
+ if(!shown3d()){return;}var src=pieceSrc();if(!src){return;}var M=meshes(src);if(!M){return;}
+ var w=wanted(),ply=tb.getAttribute('data-ply');
  if(scene!==PS){
-  var cont=null;try{cont=world.children[1].children[0];}catch(e){}if(!cont){return;}
-  /* no match (the pieces are not drawn while the 3D board is hidden): wait for a scene */
-  var ch=cont.children;if(ch.length!==66+m){return;}
-  var nodes=[];for(i=66;i<66+m;i++){nodes.push(ch[i]);}
-  animJob=null;st.anim=false;asked=false;dragged=false;endDrag();
-  PCont=cont;setup(scene,cont,nodes);PS=scene;
-  mapFrom(ds,sp);ghosts(scene);PD=ds+sp;reconcile(w,false);PW=w;lastPly=ply;refresh();return;}
- if(ds+sp!==PD){
-  if(m===entries.length){animJob=null;st.anim=false;mapFrom(ds,sp);ghosts(scene);reconcile(w,false);PW=w;}
-  PD=ds+sp;lastPly=ply;refresh();return;}
+  /* a new scene: the board's 66 boxes (the lawn, the border, the squares), then the pieces made here */
+  var cont=null;try{cont=world.children[1].children[0];}catch(e){}if(!cont||cont.children.length<66){return;}
+  animJob=null;st.anim=false;dragged=false;endDrag();
+  PCont=cont;entries=[];kept=[];pendingGone=[];nobody();PMESH=M;setup(scene,cont);PS=scene;st.detail=src.detail;
+  reconcile(w,false);ghosts(scene);PW=w;lastPly=ply;refresh();return;}
+ if(M!==PMESH){
+  /* the detail menu changed: every piece made again from the other meshes, the ghosts too */
+  finish();entries.forEach(function(e){if(!e.out){unhook(e);}});
+  try{var G=UI.ghost;G.sw.whichChoice=-1;G.sw.children.splice(0,G.sw.children.length);G.idx={};G.n=0;}catch(x){rec(x);}
+  entries=[];kept=[];pendingGone=[];nobody();PMESH=M;st.detail=src.detail;
+  reconcile(w,false);ghosts(scene);PW=w;lastPly=ply;refresh();return;}
  if(w!==PW){
   var ok=(st.pieces()===PW)&&lastPly!==null&&ply!==null&&parseInt(ply,10)===parseInt(lastPly,10)+1;
-  reconcile(w,ok);PW=w;refresh();}
+  reconcile(w,ok);ghosts(scene);PW=w;refresh();}
  lastPly=ply;}
 /* the console's warnings and errors, the last 12 (X_ITE reports a shader it could not build there),
    and the 3D diagnostics readout under the pane, filled only while it is open (public-14) */
@@ -3046,6 +3054,14 @@ most 10 files.  Made by us with an open-weights model (FLUX.2 klein 4B, Apache-2
 for the light squares, walnut for the dark, mahogany for the border, green baize for the
 ground at table-top size.  The page's script puts them on the board's boxes.")
 
+(defparameter *cs-piece-files* '((:fine . "pieces-fine.json") (:coarse . "pieces-coarse.json"))
+  "The pieces' meshes by detail (public-18): (cs-piece-json DETAIL) written to the file, which
+the lab's files door serves; cs-write-piece-files in piece-files.lisp makes them in-house.")
+
+(defun cs-piece-data ()
+  "The size heading's data-pieces: the fine and the coarse meshes' addresses, space-separated."
+  (cs-amp (format nil "~{~a~^ ~}" (mapcar (lambda (f) (cs-sky-url (cdr f))) *cs-piece-files*))))
+
 (defun cs-board-data ()
   "The size heading's data-board: the four textures' addresses, space-separated."
   (cs-amp (format nil "~{~a~^ ~}" (mapcar #'cs-sky-url *cs-board-files*))))
@@ -3080,9 +3096,10 @@ empty for no sky."
 (define-object app (datastar-mixin prompt-lab:web-app)
   :input-slots
   ((title "Chess")
-   ;; the skies and the landing's picture of the 3D board, shown to the browser by the lab's
-   ;; files door (at most 10 files and 8 MB a deployment: 9 files, about 3.05 MB)
-   (public-files (append (cs-sky-files) (list "chess-3d.jpg") *cs-board-files*))
+   ;; the skies, the landing's picture of the 3D board, the board's textures and the pieces'
+   ;; meshes, shown to the browser by the lab's files door (at most 24 files and 10 MB a
+   ;; deployment: 15 files, about 4.68 MB)
+   (public-files (append (cs-sky-files) (list "chess-3d.jpg") *cs-board-files* (mapcar #'cdr *cs-piece-files*)))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -3104,7 +3121,6 @@ empty for no sky."
    (additional-header-content (string-append (call-next-method) (the datastar-head-content)
                                              "<style>#demo-busy-overlay{display:none !important}#chess-3d-opts input[type=checkbox]{width:18px;height:18px;appearance:auto}#chess-3d-wrap [id$='-reset-size']{right:auto !important;left:0.5rem !important}</style>"))
    (my-table-name nil :settable)
-   (scene-placement nil :settable)   ; what the 3D pane was last drawn from; nil: the start placement
    (scene-black? nil :settable)      ; the 3D board turned for Black; follows my-color, set by sync!
    (beat 0 :settable)          ; raised on every heartbeat; the page's watchdog reads it
    (beat-html (with-lhtml-string ()
@@ -3278,8 +3294,6 @@ empty for no sky."
             (str (the exp-log-section div))))
         ;; the page asks its own tree to look at the shared table every 1.5 s
         (:div :style "display:none" (str (the key-control html-string)))
-        (:button :type "button" :id "chess-redraw-3d" :style "display:none"
-                 :onclick (the (gdl-ajax-call :function-key :redraw-3d)))
         (str (the beat-section div))
         (:script (str (let ((all (list (the key-control) (the name-control) (the table-control)))
                             (key (list (the key-control))))
@@ -3328,6 +3342,10 @@ empty for no sky."
            :data-sky (cs-sky-data (the sky-control value))
            :data-light (the light-control value)
            :data-board (cs-board-data)
+           ;; the pieces' meshes (cs-piece-json), fine then coarse, and the detail the
+           ;; script builds them at; none for a watcher past the 3D cap
+           :data-pieces (if (the watch-3d-blocked) "" (cs-piece-data))
+           :data-detail (if (equal (the detail-control value) "coarse") "coarse" "fine")
            (str (if (the table-top?) "Table-top chess, 1:10" "Park chess, life size")))
       (:p :class "text-sm text-gray-600"
           (str (if (the table-top?)
@@ -3379,8 +3397,6 @@ empty for no sky."
                                                        :arguments (list (first m) (second m))))))))
         (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
                 :data-watcher (if (the (my-color)) "" "1")
-                :data-scene (cs-scene-string (the board-3d placement))
-                :data-spares (the board-3d spares-string)
                 :data-ply (format nil "~d" (length (the-object tbl game moves)))
                 :style "border-collapse:collapse;touch-action:none;user-select:none;-webkit-user-select:none;"
           (dolist (r ranks)
@@ -3609,14 +3625,6 @@ empty for no sky."
      ;; with the 3D board shown), for as long as the server runs (in-house, public-11)
      (ignore-errors (let ((tbl (the shared))) (when tbl (the-object tbl (unwatch! self)))))
      (cs-with-lock (setf *cs-exp-watchers* (remove self *cs-exp-watchers*)))
-     nil)
-   (redraw-3d ()
-     ;; the page's script asks for this only when it cannot match the 3D pieces to the 2D board
-     (the (set-slot! :scene-placement
-                     (if (the shared)
-                         (copy-seq (the-object (the shared) position-now placement))
-                         (cs-start-placement))))
-     (the (update-scene-side!))
      nil)
    (switch-table! (name)
      ;; a page that goes to another table leaves the old table's watcher list
@@ -3901,13 +3909,8 @@ empty for no sky."
              ;; scene-black? changes only when this page's colour does, never on a move.
              :orientation (if (the scene-black?)
                               (alignment :rear (make-vector 0 -1 0) :top (make-vector 0 0 1))
-                              (alignment :rear (make-vector 0 1 0) :top (make-vector 0 0 1)))
-             ;; a move sends no 3D pane: the page's script moves the pieces; redraw-3d
-             ;; sets scene-placement only when the script cannot match the 2D board
-             :placement (or (the scene-placement) (cs-start-placement))
-             ;; the pieces go into the scene only while the 3D board is shown: a 2D or phone
-             ;; visitor's page stays as small as public-9's (in-house, public-11)
-             :pieces? (and (the show-3d-control value) (not (the watch-3d-blocked)))
-             :detail (if (equal (the detail-control value) "coarse") :coarse :fine))
+                              (alignment :rear (make-vector 0 1 0) :top (make-vector 0 0 1))))
+             ;; the board only: the page's script builds, moves and keeps the pieces (public-18),
+             ;; so a move, the 3D switch and the detail menu send no 3D pane
    (view3d-section :type 'base-html-div :inner-html (the view3d-html))
    (beat-section :type 'base-html-div :inner-html (the beat-html))))
