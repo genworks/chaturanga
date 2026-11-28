@@ -2226,6 +2226,151 @@ catch(e){console.warn('chess2d observer',e);}
 look();
 })();")
 
+;;; Check made plain (public-18b), the page's first script in Parenscript.  The flat board's
+;;; table says which king is in check and which pieces give it (data-check, data-checkers,
+;;; data-status); the server paints those squares.  This script does the rest: on a new move
+;;; that gives check it plays a short chime (a third, lower note for mate) through WebAudio,
+;;; unless the viewer turned the speaker button off (kept in localStorage; on by default; the
+;;; audio starts at the viewer's first tap or key, as browsers require); and on the 3D board the
+;;; checked king turns red, pulsing for 1.5 s and then steady, the checking pieces faintly so.
+;;; window.chessCue is its state, for probes.
+(defparameter *cs-speaker-on*
+  "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 5 6 9H2v6h4l5 4z\" fill=\"currentColor\"/><path d=\"M15.5 8.5a5 5 0 0 1 0 7\"/><path d=\"M19 5a10 10 0 0 1 0 14\"/></svg>"
+  "The speaker button's icon with the sound on.")
+
+(defparameter *cs-speaker-off*
+  "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 5 6 9H2v6h4l5 4z\" fill=\"currentColor\"/><path d=\"m16 9 6 6\"/><path d=\"m22 9-6 6\"/></svg>"
+  "The speaker button's icon with the sound off.")
+
+(defparameter *cs-cue-js*
+  (ps:ps*
+   '((lambda ()
+       (let ((store-key "chess-sound") (on t) (ctx nil) (last-key nil) (t0 0) (steady t)
+             (marked (array)) (marked-nodes (array))
+             (cue (ps:create :on t :check "" :checkers "" :ply "" :chimes 0 :marked 0)))
+         (setf (ps:@ window chess-cue) cue)
+         (defun col (r g b) (ps:new ((ps:@ -x3-d -s-f-color) r g b)))
+         ;; the speaker button
+         (defun stored-on ()
+           (ps:try (not (= (ps:chain local-storage (get-item store-key)) "off"))
+                   (:catch (e) t)))
+         (defun paint ()
+           (let ((b (ps:chain document (get-element-by-id "chess-sound"))))
+             (setf (ps:@ cue on) on)
+             (when b
+               (ps:chain b (set-attribute "data-sound" (if on "1" "0")))
+               (ps:chain b (set-attribute "aria-pressed" (if on "true" "false")))
+               (setf (ps:@ b title) (if on "Sound on" "Sound off")))))
+         ;; the chime
+         (defun audio ()
+           (unless ctx
+             (let ((ac (or (ps:@ window -audio-context) (ps:@ window webkit-audio-context))))
+               (when ac (ps:try (setf ctx (ps:new (ac))) (:catch (e) (setf ctx nil))))))
+           (when (and ctx (= (ps:@ ctx state) "suspended"))
+             (ps:try (ps:chain ctx (resume)) (:catch (e) nil)))
+           ctx)
+         (defun tone (f at len)
+           (let ((o (ps:chain ctx (create-oscillator)))
+                 (g (ps:chain ctx (create-gain)))
+                 (s (+ (ps:@ ctx current-time) at)))
+             (setf (ps:@ o type) "triangle")
+             (ps:chain o frequency (set-value-at-time f s))
+             (ps:chain g gain (set-value-at-time 0.0001 s))
+             (ps:chain g gain (exponential-ramp-to-value-at-time 0.25 (+ s 0.015)))
+             (ps:chain g gain (exponential-ramp-to-value-at-time 0.0001 (+ s len)))
+             (ps:chain o (connect g))
+             (ps:chain g (connect (ps:@ ctx destination)))
+             (ps:chain o (start s))
+             (ps:chain o (stop (+ s len 0.05)))))
+         (defun chime (mate)
+           (when (and on (audio))
+             (incf (ps:@ cue chimes))
+             (setf (ps:@ cue audio) (ps:@ ctx state))
+             (tone 784 0 0.18)
+             (tone 1047 0.12 0.3)
+             (when mate (tone 523 0.34 0.7))))
+         ;; the 3D king and checkers: every Shape under the piece's node, its colors kept
+         (defun attr (el n) (or (and el (ps:chain el (get-attribute n))) ""))
+         (defun shapes (n out)
+           (let ((ty (ps:chain n (get-node-type-name))))
+             (cond ((= ty "Shape") (ps:chain out (push n)))
+                   ((or (= ty "Transform") (= ty "Group"))
+                    (dotimes (i (ps:@ n children length))
+                      (shapes (aref (ps:@ n children) i) out)))))
+           out)
+         (defun unmark ()
+           (ps:chain marked
+                     (for-each (lambda (x)
+                                 (ps:try (progn (setf (ps:@ x m diffuse-color) (col (ps:@ x r) (ps:@ x g) (ps:@ x b)))
+                                                (setf (ps:@ x m emissive-color) (col 0 0 0)))
+                                         (:catch (e) nil)))))
+           (setf marked (array) marked-nodes (array)))
+         (defun mark (n w)
+           (ps:chain (shapes n (array))
+                     (for-each (lambda (s)
+                                 (let* ((m (ps:@ s appearance material)) (d (ps:@ m diffuse-color)))
+                                   (ps:chain marked (push (ps:create :m m :r (ps:@ d r) :g (ps:@ d g) :b (ps:@ d b) :w w))))))))
+         (defun glow (a)
+           (ps:chain marked
+                     (for-each (lambda (x)
+                                 (let ((k (* a (ps:@ x w))) (j (- 1 (* a (ps:@ x w)))))
+                                   (setf (ps:@ x m diffuse-color)
+                                         (col (+ (* (ps:@ x r) j) (* 0.95 k)) (+ (* (ps:@ x g) j) (* 0.08 k)) (+ (* (ps:@ x b) j) (* 0.06 k))))
+                                   (setf (ps:@ x m emissive-color) (col (* 0.6 k) 0 0)))))))
+         (defun wanted ()
+           (let ((st (ps:@ window chess3d)) (out (array)))
+             (when (and st (ps:@ st node) (ps:@ cue check))
+               (let ((k (ps:chain st (node (parse-int (ps:@ cue check) 10)))))
+                 (when k (ps:chain out (push (ps:create :n k :w 1)))))
+               (ps:chain (ps:@ cue checkers) (split " ")
+                         (for-each (lambda (q)
+                                     (when q
+                                       (let ((n (ps:chain st (node (parse-int q 10)))))
+                                         (when n (ps:chain out (push (ps:create :n n :w 0.4))))))))))
+             out))
+         (defun same (w)
+           (and (= (ps:@ w length) (ps:@ marked-nodes length))
+                (ps:chain w (every (lambda (x i) (= (ps:@ x n) (aref marked-nodes i)))))))
+         ;; every 60 ms: a new position (chime when it is a later move giving check), then the marks
+         (defun tick ()
+           (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+             (if (not tb)
+                 (setf last-key nil)
+                 (let* ((ply (attr tb "data-ply")) (chk (attr tb "data-check"))
+                        (cks (attr tb "data-checkers")) (key (+ ply "|" chk "|" cks)))
+                   (unless (= key last-key)
+                     (when (and last-key chk (> (parse-int ply 10) (parse-int (ps:@ cue ply) 10)))
+                       (chime (= (attr tb "data-status") "mate")))
+                     (setf last-key key t0 (ps:chain -date (now)) steady nil)
+                     (setf (ps:@ cue ply) ply (ps:@ cue check) chk (ps:@ cue checkers) cks)))))
+           (let ((w (wanted)))
+             (unless (same w)
+               (unmark)
+               (ps:chain w (for-each (lambda (x) (mark (ps:@ x n) (ps:@ x w)) (ps:chain marked-nodes (push (ps:@ x n))))))
+               (setf steady nil)))
+           (setf (ps:@ cue marked) (ps:@ marked length))
+           (when (> (ps:@ marked length) 0)
+             (let ((age (/ (- (ps:chain -date (now)) t0) 1000)))
+               (cond ((< age 1.5) (glow (+ 0.6 (* 0.4 (ps:chain -math (sin (* age 4 (ps:@ -math -p-i))))))))
+                     ((not steady) (glow 0.6) (setf steady t))))))
+         (setf on (stored-on))
+         (paint)
+         (ps:chain document
+                   (add-event-listener "click"
+                                       (lambda (e)
+                                         (let ((b (and (ps:@ e target closest) (ps:chain e target (closest "#chess-sound")))))
+                                           (when b
+                                             (setf on (not on))
+                                             (ps:try (ps:chain local-storage (set-item store-key (if on "on" "off")))
+                                                     (:catch (x) nil))
+                                             (paint)
+                                             (when on (audio)))))))
+         (ps:chain (array "pointerdown" "keydown")
+                   (for-each (lambda (ty)
+                               (ps:chain document (add-event-listener ty (lambda () (when on (audio))) t)))))
+         (set-interval tick 60)))))
+  "The check cue and the speaker button (public-18b), written in Parenscript.")
+
 ;;; The 3D park board in the browser.  Each piece node carries its own TouchSensor and
 ;;; PlaneSensor, made once per scene and only enabled or disabled after that; markers, the
 ;;; yellow pad, the lit square and the ghost are made once per scene under Switches.  Nothing
@@ -3262,7 +3407,17 @@ empty for no sky."
         (str (the games-section div))
         ;; one board area (public-16): the switch, then the flat board or the 3D board in its
         ;; place, then the game's lines and buttons, then the 3D board's settings
-        (:div :id "chess-board-switch" :style "margin:8px 0 10px" (str (the show-3d-form)))
+        (:div :id "chess-board-switch" :style "margin:8px 0 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap"
+          (str (the show-3d-form))
+          ;; the speaker button (public-18b): the check chime and any later sounds; on by
+          ;; default, each viewer's choice kept in the browser (*cs-cue-js*).  Its state is
+          ;; data-sound, never data-on: Datastar reads data-on-* as an event binding
+          (:style "#chess-sound[data-sound='0'] .chess-snd-on,#chess-sound[data-sound='1'] .chess-snd-off{display:none}")
+          (:button :type "button" :id "chess-sound" :data-sound "1" :aria-pressed "true"
+                   :aria-label "Sound" :title "Sound on"
+                   :style "display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid #d1d5db;border-radius:999px;background:#fff;color:#374151;cursor:pointer;padding:0"
+                   (:span :class "chess-snd-on" (str *cs-speaker-on*))
+                   (:span :class "chess-snd-off" (str *cs-speaker-off*))))
         (:p :id "chess-view-note" :style "display:none;color:#92400e;font-size:14px;margin:0 0 8px")
         (str (the play-section div))
         (str (the view3d-section div))
@@ -3306,7 +3461,8 @@ empty for no sky."
                                     (the (gdl-ajax-call :function-key :arrive :quiet? t :form-controls key))
                                     (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t :form-controls key))))))
         (:script (str *cs-board-js*))
-        (:script (str *cs-3d-js*)))))
+        (:script (str *cs-3d-js*))
+        (:script (str *cs-cue-js*)))))
    (show-3d-form
     ;; the board's switch: the 3D board or the flat one, in the same place (public-16)
     (with-form-string (:class "grid gap-6")
@@ -3386,6 +3542,8 @@ empty for no sky."
            (black? (eq (the (my-color)) :black))
            (hot-king (when (the-object pos in-check?)
                        (cs-find-king pl (the-object pos side))))
+           ;; public-18b: the checking pieces too, for their outline and the 3D cue
+           (checkers (when hot-king (the-object pos checkers)))
            (ranks (if black? '(0 1 2 3 4 5 6 7) '(7 6 5 4 3 2 1 0)))
            (files (if black? '(7 6 5 4 3 2 1 0) '(0 1 2 3 4 5 6 7))))
       (the seen)
@@ -3398,6 +3556,9 @@ empty for no sky."
         (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
                 :data-watcher (if (the (my-color)) "" "1")
                 :data-ply (format nil "~d" (length (the-object tbl game moves)))
+                :data-check (if hot-king (format nil "~d" hot-king) "")
+                :data-checkers (format nil "~{~d~^ ~}" checkers)
+                :data-status (if (eq (the-object tbl game-status) :checkmate) "mate" "")
                 :style "border-collapse:collapse;touch-action:none;user-select:none;-webkit-user-select:none;"
           (dolist (r ranks)
             (htm
@@ -3407,17 +3568,21 @@ empty for no sky."
                 (let* ((i (+ (* r 8) f))
                        (p (svref pl i))
                        (dests (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves))
-                       (bg (cond ((eql i hot-king) "#ff7b7b")
-                                 ((oddp (+ f r)) "#f0d9b5")
-                                 (t "#b58863"))))
+                       (base (if (oddp (+ f r)) "#f0d9b5" "#b58863"))
+                       ;; the king in check: a red glow over its square (public-18b)
+                       (bg (if (eql i hot-king)
+                               (format nil "radial-gradient(ellipse at center,rgba(255,0,0,1) 0%,rgba(231,0,0,1) 25%,rgba(169,0,0,0) 89%,rgba(158,0,0,0) 100%),~a" base)
+                               base)))
                   (htm
                    (:td :data-sq (format nil "~d" i) :data-bg bg
                         :data-p (if p "1" "")
                         :data-k (if p (string (cs-kind-char p)) "")
                         :data-c (cond ((null p) "") ((eq (cs-color p) :white) "w") (t "b"))
                         :data-dests (format nil "~{~d~^ ~}" dests)
-                        :style (format nil "width:min(64px,11.5vw);height:min(64px,11.5vw);padding:0;text-align:center;vertical-align:middle;cursor:~a;background:~a;font-size:min(46px,8.2vw);line-height:min(56px,10vw);~a"
+                        :style (format nil "width:min(64px,11.5vw);height:min(64px,11.5vw);padding:0;text-align:center;vertical-align:middle;cursor:~a;background:~a;font-size:min(46px,8.2vw);line-height:min(56px,10vw);~a~a"
                                        (if dests "grab" "pointer") bg
+                                       ;; a piece giving check: a thin red outline (public-18b)
+                                       (if (member i checkers) "box-shadow:inset 0 0 0 3px rgba(220,38,38,.9);" "")
                                        (cond ((null p) "color:rgba(20,85,30,.55);")
                                              ((eq (cs-color p) :white) "color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 0 3px #000;")
                                              (t "color:#111;")))
@@ -3466,8 +3631,6 @@ empty for no sky."
                           (if (eq side :white) "White" "Black")
                           (if (eq fc :white) "White" "Black"))))
                   (t (fmt "~a to move" (if (eq side :white) "White" "Black")))))
-        (when (and (eq st :playing) (the-object pos in-check?))
-          (htm (:p :style "color:#b91c1c;font-weight:bold" "Check!")))
         (:p (cond ((not (eq st :playing)) nil)
                   ((null (the (my-color))) (str "You are watching."))
                   ((the-object tbl waiting-for-opponent?)
@@ -3597,7 +3760,14 @@ empty for no sky."
                      "This link works only on this computer. Open this page by the computer's network address instead, then send the new link."))))
             ;; the flat board; hidden while the 3D board is shown in its place (public-16)
             (:div :id "chess-2d-wrap" (str (the board-html)))
-            (:p :id "chess-local-msg" :style "color:#b91c1c;min-height:1.2em")))
+            ;; under the flat board, or over the 3D board in its place: "Check!" (public-18b)
+            (:div :style "display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:28px"
+              (let ((pos (the-object tbl position-now)) (st (the-object tbl game-status)))
+                (when (the-object pos in-check?)
+                  (htm (:span :class "chess-check-note" :role "status"
+                              :style "background:#dc2626;color:#fff;font-weight:700;padding:2px 12px;border-radius:999px;font-size:15px;line-height:1.5"
+                              (str (if (eq st :checkmate) "Checkmate!" "Check!"))))))
+              (:p :id "chess-local-msg" :style "color:#b91c1c;margin:0"))))
         (with-lhtml-string ()
           (:p :style "color:#666" (the seen) "Start a new table, then send its link to a friend."))))
    )
