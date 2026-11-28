@@ -2043,11 +2043,11 @@ player, beside Watch (Dave, 2026-11-28: 'Also open seats').")
 (the table itself is kept 24 hours, so a link to it still works).")
 (defparameter *cs-games-finished-seconds* (* 10 60)
   "Integer. A finished game stays on the list this long after its last move.")
-(defparameter *cs-3d-watcher-cap* 20
+(defparameter *cs-3d-watcher-cap* 100
   "Integer. Watchers of one table who may have its 3D board: each is a 3D page on the server
 (about 0.5 MB on the server since public-18, when the page builds its own pieces; 11.7 MB
 before), and its pieces load the watcher's browser and GPU; past this, a new watcher's 3D board
-says it is busy and the flat board shows the game.")
+says it is busy and the flat board shows the game.  20 until public-18c, then 100.")
 
 (defun cs-seat-label (seat)
   "Who sits in SEAT, for the Games list: the typed name, the computer and its strength, or nil."
@@ -3654,12 +3654,13 @@ empty for no sky."
         (when (plusp (length (the notice)))
           (htm (:p :style "color:#b91c1c" (esc (the notice)))))
         (:p :style "margin:10px 0"
-            (:button :type "button" :style *cs-btn*
-                     :onclick (the (gdl-ajax-call :function-key :new-game)) "New game")
-            (:button :type "button" :style *cs-btn*
-                     :onclick (the (gdl-ajax-call :function-key :undo-move)) "Undo")
+            ;; a watcher sees none of the players' buttons (public-18c)
             (when (the (my-color))
               (htm (:button :type "button" :style *cs-btn*
+                            :onclick (the (gdl-ajax-call :function-key :new-game)) "New game")
+                   (:button :type "button" :style *cs-btn*
+                            :onclick (the (gdl-ajax-call :function-key :undo-move)) "Undo")
+                   (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :leave-seat))
                             "Leave seat")))
             (let ((free (find-if (lambda (x) (null (the-object x holder))) (list-elements (the-object tbl seats)))))
@@ -4029,11 +4030,15 @@ empty for no sky."
            (the (set-slot! :selected nil)))
          (the (sync!))))
      nil)
+   ;; New game and Undo are for the two seated players only: a watcher (anyone on the Games
+   ;; list) could otherwise wipe or take back moves in another person's game (public-18c)
    (new-game ()
-     (when (the shared) (the-object (the shared) (new-game!)) (the (set-slot! :selected nil)) (the (sync!)))
+     (when (and (the shared) (the (my-color)))
+       (the-object (the shared) (new-game!)) (the (set-slot! :selected nil)) (the (sync!)))
      nil)
    (undo-move ()
-     (when (the shared) (the-object (the shared) (undo!)) (the (set-slot! :selected nil)) (the (sync!)))
+     (when (and (the shared) (the (my-color)))
+       (the-object (the shared) (undo!)) (the (set-slot! :selected nil)) (the (sync!)))
      nil))
   :objects
   ((key-control :type 'text-form-control
