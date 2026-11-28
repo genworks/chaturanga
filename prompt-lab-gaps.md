@@ -221,3 +221,28 @@ with it are noted.
   temporary copy, which leaves two known stand-in warnings, param-field
   and view-control.  On public-11 it gives exactly the Deploy's four.
   Narad's engine room (SBCL) serves as a quick second opinion.
+
+## 11. Candidates for a shared Gendl/GWL VR kit (Dave, 2026-11-27)
+
+Dave: "all these learnings will be useful if we apply VR to engineering
+in the future" -- and on 11-24, "let the prompt lab do it, then later we
+can extract the re-usable bits".  What in chaturanga.lisp's page script
+is not chess and could serve any GWL X_ITE page with a headset; from
+public-16 on each stands in a clearly named section of the script:
+- **Input:** the headset seat and world scaling (the size heading's
+  data-xr), walking by thumbstick, teleport with its aim, the comfort
+  ring, the table-top handle; public-17's grab-and-carry by controller
+  pose; later, direct hand grab (grip pose, the 25 hand joints).
+- **X_ITE on the Quest (Adreno) workarounds:** the texture-coordinate
+  uniform guard; one-light lighting with ambient (two root
+  DirectionalLights rendered black there; under test); fixed foveation
+  set on the session's real layer; the sky as unlit geometry rather
+  than a Background node.
+- **Measurement:** the headset frame-rate line (average and worst
+  second, kept across a reload); the 3D diagnostics panel (device,
+  GPU, X_ITE version and shading, lighting, last error, console).
+- **A prompt couldn't:** a lab agent has no headset, no emulator rig
+  and no way to read a Quest; each of these was found on Dave's
+  devices and proved in the emulator.
+- **Offer:** a GWL module (or X_ITE renderer options) carrying them, so
+  a page names what it wants instead of copying script.
