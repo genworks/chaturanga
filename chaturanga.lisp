@@ -2341,6 +2341,8 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
            (ps:chain (qa "[data-pick-check]")
                      (for-each (lambda (b)
                                  (press b (not (not (and c (= (ps:@ c checked) (= (ps:chain b (get-attribute "data-pick-check")) "1")))))))))
+           (let ((bt (q "[data-beat]")) (hl (q "#chess-heals")))
+             (when (and bt hl) (setf (ps:@ hl text-content) (ps:chain bt (get-attribute "data-heals")))))
            (let ((cam (if h (ps:chain h (get-attribute "data-camera")) "")))
              (ps:chain (qa "button[data-camera]")
                        (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-camera")) cam))))))))
@@ -2747,6 +2749,32 @@ function setup(scene,cont){
   for(q=0;q<RN;q++){var q1=(q+1)%RN;[2*q,2*q+1,2*q1+1,2*q1,-1].forEach(function(n){RI.push(n);});}
   rc.point=RP;rf.coord=rc;rf.coordIndex=RI;rf.solid=false;rsh.appearance=ra;rsh.geometry=rf;
   rsw.children.push(rsh);rt.children.push(rsw);scene.rootNodes.push(rt);UI.ring={sw:rsw,tf:rt};}catch(x){rec(x);}
+ /* public-22: the in-world sky panel, a root Transform in metres like the ring.  Its tiles come from
+    the page's own menu tiles (keys in the sprite's order, the sprite's address): one quad a sky, its
+    texture coordinates the sky's slice of the strip, each with its own TouchSensor; a blue frame
+    behind the chosen one; a Loading line above.  The passthrough choice is not on it */
+ try{var keys=[],src='';
+  document.querySelectorAll('.chess-tiles button[data-pick-value]').forEach(function(b){var bg=b.style.backgroundImage||'';
+   if(bg.indexOf('url(')>=0){keys.push(b.getAttribute('data-pick-value'));if(!src){var mm=bg.match(/url[(]['\"]?([^'\")]+)/);if(mm){src=mm[1];}}}});
+  var pt=mk('Transform'),psw=mk('Switch'),pg=mk('Transform'),tex=mk('ImageTexture'),N=keys.length,COLS=4,TW=0.16,TH=0.1,G=0.02;
+  psw.whichChoice=-1;tex.url=new X3D.MFString(src);tex.repeatS=false;tex.repeatT=false;
+  var rows=Math.ceil(N/COLS),W=COLS*TW+(COLS-1)*G,H=rows*TH+(rows-1)*G,tiles=[];
+  var frame=tf(0,0,-0.004),fs=mk('Shape'),fa=mk('Appearance'),fm=mk('Material'),fb=mk('Box');
+  fm.diffuseColor=col(0.15,0.39,0.92);fm.emissiveColor=col(0.15,0.39,0.92);fa.material=fm;fb.size=vec(TW+0.016,TH+0.016,0.002);fs.appearance=fa;fs.geometry=fb;frame.children.push(fs);pg.children.push(frame);
+  var back=tf(0,0,-0.008),bs=mk('Shape'),ba=mk('Appearance'),bm=mk('Material'),bb=mk('Box');
+  bm.diffuseColor=col(0.07,0.09,0.12);bm.emissiveColor=col(0.07,0.09,0.12);bm.transparency=0.15;ba.material=bm;bb.size=vec(W+0.06,H+0.1,0.004);bs.appearance=ba;bs.geometry=bb;back.children.push(bs);pg.children.push(back);
+  keys.forEach(function(k,i){var c=i%COLS,r=Math.floor(i/COLS),x=-W/2+TW/2+c*(TW+G),y=H/2-TH/2-r*(TH+G);
+   var t=tf(x,y,0),sh=mk('Shape'),ap=mk('Appearance'),um=mk('UnlitMaterial'),fs2=mk('IndexedFaceSet'),co=mk('Coordinate'),tc=mk('TextureCoordinate'),ts=mk('TouchSensor');
+   co.point=new X3D.MFVec3f(vec(-TW/2,-TH/2,0),vec(TW/2,-TH/2,0),vec(TW/2,TH/2,0),vec(-TW/2,TH/2,0));
+   tc.point=new X3D.MFVec2f(new X3D.SFVec2f(i/N,0),new X3D.SFVec2f((i+1)/N,0),new X3D.SFVec2f((i+1)/N,1),new X3D.SFVec2f(i/N,1));
+   fs2.coord=co;fs2.texCoord=tc;fs2.coordIndex=new X3D.MFInt32(0,1,2,3,-1);fs2.solid=false;um.emissiveColor=col(1,1,1);
+   ap.material=um;ap.texture=tex;sh.appearance=ap;sh.geometry=fs2;t.children.push(sh);t.children.push(ts);pg.children.push(t);
+   cb(ts,'touchTime',function(){panelPick(k);});tiles.push({key:k,x:x,y:y});});
+  var cue=tf(0,H/2+0.05,0),csw=mk('Switch'),csh=mk('Shape'),cap=mk('Appearance'),cum=mk('UnlitMaterial'),ctx=mk('Text'),cfs=mk('FontStyle');
+  cfs.size=0.035;cfs.justify=new X3D.MFString('MIDDLE','MIDDLE');ctx.string=new X3D.MFString('Loading...');ctx.fontStyle=cfs;cum.emissiveColor=col(1,1,1);
+  cap.material=cum;csh.appearance=cap;csh.geometry=ctx;csw.whichChoice=-1;csw.children.push(csh);cue.children.push(csw);pg.children.push(cue);
+  psw.children.push(pg);pt.children.push(psw);scene.rootNodes.push(pt);
+  UI.panel={sw:psw,tf:pt,tiles:tiles,frame:frame,cue:csw,on:false,waiting:null};st.panelTiles=N;}catch(x){rec(x);}
  for(var d=0;d<64;d++){(function(d){
   var pt=tf(sqX(d),sqY(d),3),pts=mk('TouchSensor'),pb=mk('Shape'),pa=mk('Appearance'),pm=mk('Material'),bx=mk('Box');
   pm.transparency=1;pa.material=pm;bx.size=vec(590,590,6);pb.appearance=pa;pb.geometry=bx;pts.enabled=false;
@@ -2934,12 +2962,34 @@ function xrStep(sess,t,f){
  if(!document.getElementById('chess-3d-size')){return;}
  /* a dropped frame never becomes a long step (public-15b) */
  var dt=(lastT===null)?0:Math.min(0.05,Math.max(0,(t-lastT)/1000));lastT=t;
+ panelStep(sess,f);
  if(isTable()){hideXR();handleStep(sess,world);}
  else{if(walkStep(sess,f,world,dt)){lastWalk=t;}
   /* passthrough (public-20): the grip turns the board (no teleport into a real room), and the
      walking bound is off (it would drag the board after a person walking about the room) */
   if(st.ar){turnStep(sess,world);}else{teleStep(sess,f,world,t);}
   seatStep(sess,world);if(!st.ar){boundStep(f,world);}ringStep(f,t);}}
+/* public-22: B or Y (button 5) opens the sky panel 0.9 m ahead at chest height, facing the player,
+   or closes it; not in passthrough.  A tile's pick sets the page's Sky menu (as the menu does) and
+   shows Loading until the new sky is bound, then the panel closes */
+var panelDown=false;st.panelOpens=0;st.panelPicks=0;
+function panelStep(sess,f){if(!UI||!UI.panel){return;}var ss=sess.inputSources||[],on=false;
+ for(var i=0;i<ss.length;i++){var b=ss[i].gamepad&&ss[i].gamepad.buttons;if(b&&b[5]&&b[5].pressed){on=true;}}
+ if(on&&!panelDown){if(UI.panel.on){panelShow(false);}
+  else if(!st.ar){var pose=f.getViewerPose(RS);
+   if(pose){var p=pose.transform.position,m=pose.transform.matrix,fx=-m[8],fz=-m[10],l=Math.sqrt(fx*fx+fz*fz)||1;fx/=l;fz/=l;
+    UI.panel.tf.translation=vec(p.x+fx*0.9,p.y+seatY-0.2,p.z+fz*0.9);
+    UI.panel.tf.rotation=new X3D.SFRotation(0,1,0,Math.atan2(-fx,-fz));panelShow(true);st.panelOpens++;}}}
+ panelDown=on;}
+function panelShow(on){if(!UI||!UI.panel){return;}UI.panel.on=on;st.panelOn=on;setSw(UI.panel.sw,on);
+ if(!on){UI.panel.waiting=null;setSw(UI.panel.cue,false);}else{panelMark();}}
+function panelMark(){var s=document.querySelector('#chess-sky-field select'),k=s?s.value:'';
+ var t=UI.panel.tiles.filter(function(x){return x.key===k;})[0];if(t){UI.panel.frame.translation=vec(t.x,t.y,-0.004);}}
+function panelPick(k){var s=document.querySelector('#chess-sky-field select');if(!s||!UI||!UI.panel){return;}st.panelPicks++;
+ if(s.value!==k){s.value=k;s.dispatchEvent(new Event('change',{bubbles:true}));UI.panel.waiting=k;setSw(UI.panel.cue,true);}
+ else{panelShow(false);}panelMark();}
+function panelWait(){if(UI&&UI.panel&&UI.panel.waiting&&(st.sky||'').indexOf(UI.panel.waiting+'-sky')>=0){panelShow(false);}}
+st.panelPick=function(k){panelPick(k);};
 /* the grip held: the controller's turn about the vertical turns the board about its center */
 var TN={last:null,base:null};st.turned=0;
 function qOf(x,y,z,a){var s=Math.sin(a/2);return [x*s,y*s,z*s,Math.cos(a/2)];}
@@ -3281,7 +3331,7 @@ function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){retur
   skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k){return;}
    try{for(var i=0;i<6;i++){G.tex[i].url=new X3D.MFString(u[i]);G.aps[i].texture=G.tex[i];}st.sky=a[0];}catch(e){rec(e);}});}
  else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}}
-function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{lightTick();}catch(e){rec(e);}try{viewTick();}catch(e){rec(e);}try{coordTick();}catch(e){rec(e);}try{boardTick();}catch(e){rec(e);}try{diagTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
+function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{lightTick();}catch(e){rec(e);}try{viewTick();}catch(e){rec(e);}try{coordTick();}catch(e){rec(e);}try{boardTick();}catch(e){rec(e);}try{diagTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{panelWait();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
 var moQ=false;
 try{new MutationObserver(function(rs){
   if(rs.every(function(r){var t=r.target;return t&&t.closest&&t.closest('#chess-3d-error,#chess-3d-fps');})){return;}
@@ -3493,7 +3543,9 @@ writes attributes as they are); empty for no sky."
    (scene-black? nil :settable)      ; the 3D board turned for Black; follows my-color, set by sync!
    (beat 0 :settable)          ; raised on every heartbeat; the page's watchdog reads it
    (beat-html (with-lhtml-string ()
-                (:span :style "display:none" :data-beat (format nil "~d" (the beat)))))
+                (:span :style "display:none" :data-beat (format nil "~d" (the beat))
+                       ;; public-22: the server's board re-sync count (heal-board!), shown under More
+                       :data-heals (format nil "~d" *cs-board-heals*))))
    (seen nil :settable)        ; copy of the shared table's state as this page last saw it
    ;; public-19, the user's option B: a Watch opens as a watcher even in a browser that holds
    ;; a seat at that table; the page then plays no part (my-color nil) until Take your seat here
@@ -3712,6 +3764,8 @@ writes attributes as they are); empty for no sky."
               (:div :id "chess-3d-more" :class "chess-offscreen" (str (the view3d-options-form))))
             (:details :class "chess-group"
               (:summary "More")
+              ;; public-22: how often this server re-synced a stale board (heal-board!)
+              (:p :class "chess-note" "Board re-syncs on this server: " (:span :id "chess-heals" "0"))
               ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)
               (:details :id "chess-3d-diag" :style *cs-details-style*
                 (:summary :style "cursor:pointer;font-weight:bold" "3D diagnostics and lighting")
