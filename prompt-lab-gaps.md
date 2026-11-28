@@ -246,3 +246,26 @@ public-16 on each stands in a clearly named section of the script:
   devices and proved in the emulator.
 - **Offer:** a GWL module (or X_ITE renderer options) carrying them, so
   a page names what it wants instead of copying script.
+
+## 12. The files door for data, and Parenscript in an app file (public-18)
+
+- **The files door served JSON meshes as well as pictures.**  From
+  public-18 the server writes no X3D for the pieces: `cs-piece-json`
+  writes each kind's meshes into `pieces-fine.json` (268 KB) and
+  `pieces-coarse.json` (146 KB).  The door serves them as text/plain with
+  its `?v=` hash, immutable cache and ETag, and the page fetches them
+  only while 3D is shown.  The folder is 15 files and 4.68 MB, inside
+  the door's 24 files and 10 MB.  A 3D page went from 11.7 MB held on the
+  server to about 0.33 MB.
+- **A prompt couldn't:** the files are made from the model, so they're
+  written in-house (`piece-files.lisp`, `cs-write-piece-files`) and must
+  be written again whenever a piece's patches, tolerances or colors
+  change; `cs-check-piece-files` says whether the folder matches the
+  file.  A lab agent can't write files into the deploy folder.  The lab
+  could offer a way for an app file to name generated files that the
+  lab writes at Deploy.
+- **Parenscript is admitted.**  `tmp-shots/chess-lab/ps-sample.lisp` uses
+  `ps:ps*` in a defparameter, `ps:ps` with a `ps:lisp` splice in a defun
+  (`ps:chain`, `ps:@`, `ps:new`), in a `prompt-lab:web-app`.  admit.lisp
+  and the cold compile in genworks/gendl:devo-ccl gave `:ADMITTED T
+  :WARNINGS NIL`.  So a lab prompt may write page script in Parenscript.
