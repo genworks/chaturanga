@@ -2131,109 +2131,321 @@ polls every 10), not the computer, and the tables they sit at."
         ((stringp x) (parse-integer x :junk-allowed t))
         (t nil)))
 
+;;; public-23: the page's own scripts are Parenscript, compiled once at load.
+(defvar *cs-ps-pretty* nil
+  "True to compile the page's Parenscript laid out, for reading it (the served page has it compact).")
+
+(defun cs-ps (form)
+  "The page's Parenscript, compiled compact: the served page carries it on one line, as the
+hand-written scripts were (a browser's own pretty-printer shows it laid out)."
+  (let ((ps:*ps-print-pretty* *cs-ps-pretty*))
+    (ps:ps* form)))
+
 ;;; Board handling in the browser: selecting and dragging are local, so they make no
 ;;; call and the page does not shade; only a finished move calls the server, by
 ;;; clicking that move's hidden button (one per legal move, written by the server).
-(defparameter *cs-board-js* "(function(){
-var sel=null,down=null,DOT=String.fromCharCode(9679),NB=String.fromCharCode(160);
-function sq(i){return document.querySelector('.chess-board td[data-sq=\\''+i+'\\']');}
-function dests(i){var e=sq(i);var d=e&&e.getAttribute('data-dests');return d?d.split(' '):[];}
-function msg(t){var m=document.getElementById('chess-local-msg');if(m){m.textContent=t||'';}}
-function clear(){document.querySelectorAll('.chess-board td[data-sq]').forEach(function(td){
- if(td.classList.contains('chess-hl')){td.classList.remove('chess-hl');td.style.background=td.getAttribute('data-bg');
- if(!td.getAttribute('data-p')){td.textContent=NB;}}});sel=null;}
-function live(){if(sel===null){return;}var e=sq(sel);if(!e||!e.classList.contains('chess-hl')){sel=null;}}
-function select(i){clear();sel=i;var e=sq(i);e.classList.add('chess-hl');e.style.background='#f7ec6e';
- dests(i).forEach(function(t){var x=sq(t);if(!x){return;}x.classList.add('chess-hl');
- if(x.getAttribute('data-p')){x.style.background='#e9967a';}else{x.textContent=DOT;}});}
-function go(f,t){var b=document.querySelector('.chess-moves button[data-mv=\\''+f+'-'+t+'\\']');
- if(!b){return false;}
- var a=sq(f),z=sq(t);clear();
- if(a&&z){var g=a.querySelector('.chess-g');if(g){g.style.visibility='';z.textContent='';z.appendChild(g);
- z.style.color=a.style.color;z.style.textShadow=a.style.textShadow;a.textContent=NB;}}
- document.querySelectorAll('.chess-board td[data-dests]').forEach(function(td){td.removeAttribute('data-dests');});
- var tb=document.querySelector('table.chess-board');
- window.chessOwnPly=(tb?parseInt(tb.getAttribute('data-ply'),10):NaN)+1;b.click();return true;}
-function cell(el){return el&&el.closest?el.closest('.chess-board td[data-sq]'):null;}
-document.addEventListener('pointerdown',function(e){
- var td=cell(e.target);if(!td){return;}stopAnim();
- if(e.button!==undefined&&e.button>0){return;}
- live();msg('');var i=td.getAttribute('data-sq');
- if(sel!==null&&sel!==i&&dests(sel).indexOf(i)>=0){e.preventDefault();go(sel,i);return;}
- if(td.getAttribute('data-dests')){e.preventDefault();var was=(sel===i);select(i);
-  down={sq:i,x:e.clientX,y:e.clientY,was:was,ghost:null};return;}
- var n=td.closest('.chess-board').getAttribute('data-note');
- if(n&&td.getAttribute('data-p')){msg(n);}
- clear();});
-document.addEventListener('pointermove',function(e){
- if(!down){return;}
- if(!down.ghost){if(Math.abs(e.clientX-down.x)+Math.abs(e.clientY-down.y)<6){return;}
-  var td=sq(down.sq);var g=td&&td.querySelector('.chess-g');if(!g){down=null;return;}
-  var h=document.createElement('div');h.textContent=g.textContent;
-  h.style.cssText='position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%) scale(1.15);font-size:'+getComputedStyle(td).fontSize+';color:'+td.style.color+';text-shadow:'+td.style.textShadow;
-  document.body.appendChild(h);down.ghost=h;g.style.visibility='hidden';}
- e.preventDefault();down.ghost.style.left=e.clientX+'px';down.ghost.style.top=e.clientY+'px';},{passive:false});
-function end(e,cancel){if(!down){return;}var d=down;down=null;
- if(d.ghost){d.ghost.remove();var s=sq(d.sq);var g=s&&s.querySelector('.chess-g');if(g){g.style.visibility='';}
-  if(!cancel){var t=cell(document.elementFromPoint(e.clientX,e.clientY));
-   var ti=t&&t.getAttribute('data-sq');
-   if(ti&&ti!==d.sq&&dests(d.sq).indexOf(ti)>=0){go(d.sq,ti);}}
-  return;}
- if(d.was&&!cancel){clear();}}
-document.addEventListener('pointerup',function(e){end(e,false);});
-document.addEventListener('pointercancel',function(e){end(e,true);});
-document.addEventListener('dragstart',function(e){if(cell(e.target)){e.preventDefault();}});
-/* an arriving move slides: the board as last seen, compared with the board now */
-var A=window.chess2d={anim:false,runs:0},last=null,copies=[],hidden=[],animT=null,lq=false;
-function snap(){var tb=document.querySelector('table.chess-board');if(!tb){return null;}
- var o={ply:tb.getAttribute('data-ply'),sq:{}};
- tb.querySelectorAll('td[data-sq]').forEach(function(td){var k=td.getAttribute('data-k')||'',c=td.getAttribute('data-c')||'';
-  if(k&&c){var g=td.querySelector('.chess-g');
-   o.sq[td.getAttribute('data-sq')]={p:c+k,t:g?g.textContent:'',color:td.style.color,shadow:td.style.textShadow};}});
- return o;}
-function keyOf(o){if(!o){return '';}var s=o.ply+'|';for(var i=0;i<64;i++){var x=o.sq[i];s+=x?x.p:'..';}return s;}
-function stopAnim(){if(animT){clearTimeout(animT);animT=null;}
- copies.forEach(function(h){h.remove();});copies=[];
- hidden.forEach(function(g){g.style.visibility='';});hidden=[];A.anim=false;}
-function centre(td){var r=td.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};}
-function copyAt(td,s,fs){var h=document.createElement('div');h.className='chess-anim';h.textContent=s.t;var p=centre(td);
- h.style.cssText='position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);left:'+p.x+'px;top:'+p.y+'px;font-size:'+fs+';color:'+s.color+';text-shadow:'+s.shadow;
- document.body.appendChild(h);copies.push(h);return h;}
-function dist(a,b){a=+a;b=+b;return Math.abs(a%8-b%8)+Math.abs(Math.floor(a/8)-Math.floor(b/8));}
-function look(){var now=snap();if(keyOf(now)===keyOf(last)){return;}
- var prev=last,own=!!now&&parseInt(now.ply,10)===window.chessOwnPly;last=now;stopAnim();
- if(!now||!prev||own){return;}
- var pp=parseInt(prev.ply,10),np=parseInt(now.ply,10);if(isNaN(pp)||np!==pp+1){return;}
- if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches){return;}
- var arrived=[],left=[],movers=[],k;
- for(k in now.sq){if(!prev.sq[k]||prev.sq[k].p!==now.sq[k].p){arrived.push(k);}}
- for(k in prev.sq){if(!now.sq[k]||now.sq[k].p!==prev.sq[k].p){left.push(k);}}
- arrived.forEach(function(t){var best=-1,bd=1e9;
-  for(var j=0;j<left.length;j++){if(prev.sq[left[j]].p===now.sq[t].p){var d=dist(left[j],t);if(d<bd){bd=d;best=j;}}}
-  if(best>=0){movers.push({from:left.splice(best,1)[0],to:t});}});
- if(movers.length<1||movers.length>2){return;}
- A.runs++;A.anim=true;
- movers.forEach(function(m){var a=sq(m.from),z=sq(m.to);if(!a||!z){return;}
-  var h=copyAt(a,prev.sq[m.from],getComputedStyle(z).fontSize),q=centre(z);
-  var g=z.querySelector('.chess-g');if(g){g.style.visibility='hidden';hidden.push(g);}
-  h.getBoundingClientRect();h.style.transition='left 1500ms ease-in-out,top 1500ms ease-in-out';
-  h.style.left=q.x+'px';h.style.top=q.y+'px';});
- left.forEach(function(f){var a=sq(f);if(!a){return;}
-  var h=copyAt(a,prev.sq[f],getComputedStyle(a).fontSize);
-  h.getBoundingClientRect();h.style.transition='opacity 1500ms ease-in-out';h.style.opacity='0';});
- animT=setTimeout(stopAnim,1500);}
-function ours(r){if(r.type!=='childList'){return false;}
- var ns=[].slice.call(r.addedNodes).concat([].slice.call(r.removedNodes));
- return ns.length>0&&ns.every(function(n){return n.classList&&n.classList.contains('chess-anim');});}
-/* the slide is set up in the observer itself, before the browser paints: deferred to a later task,
-   the new position was painted once first, the piece flashing on its new square (Dave, public-16) */
-try{new MutationObserver(function(rs){if(rs.every(ours)){return;}
-  look();
-  if(!lq){lq=true;setTimeout(function(){lq=false;look();},0);}})
- .observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-k','data-c','data-ply']});}
-catch(e){console.warn('chess2d observer',e);}
-look();
-})();")
+(defparameter *cs-board-js*
+  (cs-ps
+   '((lambda ()
+       (let ((sel nil) (down nil)
+             (dot (ps:chain -string (from-char-code 9679)))
+             (nb (ps:chain -string (from-char-code 160))))
+         (defun sq (i)
+           (ps:chain document (query-selector (+ ".chess-board td[data-sq='" i "']"))))
+         (defun dests (i)
+           (let* ((e (sq i)) (d (and e (ps:chain e (get-attribute "data-dests")))))
+             (if d (ps:chain d (split " ")) (array))))
+         (defun msg (tx)
+           (let ((m (ps:chain document (get-element-by-id "chess-local-msg"))))
+             (when m (setf (ps:@ m text-content) (or tx "")))))
+         (defun clear ()
+           (ps:chain document (query-selector-all ".chess-board td[data-sq]")
+                     (for-each (lambda (td)
+                                 (when (ps:chain td class-list (contains "chess-hl"))
+                                   (ps:chain td class-list (remove "chess-hl"))
+                                   (setf (ps:@ td style background) (ps:chain td (get-attribute "data-bg")))
+                                   (unless (ps:chain td (get-attribute "data-p"))
+                                     (setf (ps:@ td text-content) nb))))))
+           (setf sel nil))
+         (defun live ()
+           (unless (eql sel nil)
+             (let ((e (sq sel)))
+               (when (or (not e) (not (ps:chain e class-list (contains "chess-hl"))))
+                 (setf sel nil)))))
+         (defun select (i)
+           (clear)
+           (setf sel i)
+           (let ((e (sq i)))
+             (ps:chain e class-list (add "chess-hl"))
+             (setf (ps:@ e style background) "#f7ec6e"))
+           (ps:chain (dests i)
+                     (for-each (lambda (tt)
+                                 (let ((x (sq tt)))
+                                   (when x
+                                     (ps:chain x class-list (add "chess-hl"))
+                                     (if (ps:chain x (get-attribute "data-p"))
+                                         (setf (ps:@ x style background) "#e9967a")
+                                         (setf (ps:@ x text-content) dot))))))))
+         ;; a move of our own: the piece goes over at once, and the page's hidden move button
+         ;; is pressed; chessOwnPly tells look() not to slide our own move back at us
+         (defun go-move (f tt)
+           (let ((b (ps:chain document
+                              (query-selector (+ ".chess-moves button[data-mv='" f "-" tt "']")))))
+             (if (not b)
+                 false
+                 (let ((a (sq f)) (z (sq tt)))
+                   (clear)
+                   (when (and a z)
+                     (let ((g (ps:chain a (query-selector ".chess-g"))))
+                       (when g
+                         (setf (ps:@ g style visibility) ""
+                               (ps:@ z text-content) "")
+                         (ps:chain z (append-child g))
+                         (setf (ps:@ z style color) (ps:@ a style color)
+                               (ps:@ z style text-shadow) (ps:@ a style text-shadow)
+                               (ps:@ a text-content) nb))))
+                   (ps:chain document (query-selector-all ".chess-board td[data-dests]")
+                             (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
+                   (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+                     (setf (ps:@ window chess-own-ply)
+                           (+ (if tb (parse-int (ps:chain tb (get-attribute "data-ply")) 10) -na-n) 1)))
+                   (ps:chain b (click))
+                   t))))
+         (defun cell (el)
+           (if (and el (ps:@ el closest)) (ps:chain el (closest ".chess-board td[data-sq]")) nil))
+         (ps:chain
+          document
+          (add-event-listener
+           "pointerdown"
+           (lambda (e)
+             (let ((td (cell (ps:@ e target))))
+               (when td
+                 (stop-anim)
+                 (unless (and (not (eql (ps:@ e button) undefined)) (> (ps:@ e button) 0))
+                   (live)
+                   (msg "")
+                   (let ((i (ps:chain td (get-attribute "data-sq"))))
+                     (cond ((and (not (eql sel nil)) (not (eql sel i))
+                                 (>= (ps:chain (dests sel) (index-of i)) 0))
+                            (ps:chain e (prevent-default))
+                            (go-move sel i))
+                           ((ps:chain td (get-attribute "data-dests"))
+                            (ps:chain e (prevent-default))
+                            (let ((was (eql sel i)))
+                              (select i)
+                              (setf down (ps:create :sq i :x (ps:@ e client-x) :y (ps:@ e client-y)
+                                                    :was was :ghost nil))))
+                           (t
+                            (let ((n (ps:chain td (closest ".chess-board") (get-attribute "data-note"))))
+                              (when (and n (ps:chain td (get-attribute "data-p"))) (msg n)))
+                            (clear))))))))))
+         ;; a drag past 6 px lifts a ghost copy of the piece; the square's own glyph is hidden
+         (ps:chain
+          document
+          (add-event-listener
+           "pointermove"
+           (lambda (e)
+             (when down
+               (let ((go-on t))
+                 (unless (ps:@ down ghost)
+                   (if (< (+ (abs (- (ps:@ e client-x) (ps:@ down x)))
+                             (abs (- (ps:@ e client-y) (ps:@ down y))))
+                          6)
+                       (setf go-on false)
+                       (let* ((td (sq (ps:@ down sq)))
+                              (g (and td (ps:chain td (query-selector ".chess-g")))))
+                         (if (not g)
+                             (setf down nil go-on false)
+                             (let ((h (ps:chain document (create-element "div"))))
+                               (setf (ps:@ h text-content) (ps:@ g text-content))
+                               (setf (ps:@ h style css-text)
+                                     (+ "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%) scale(1.15);font-size:"
+                                        (ps:@ (get-computed-style td) font-size)
+                                        ";color:" (ps:@ td style color)
+                                        ";text-shadow:" (ps:@ td style text-shadow)))
+                               (ps:chain document body (append-child h))
+                               (setf (ps:@ down ghost) h
+                                     (ps:@ g style visibility) "hidden"))))))
+                 (when go-on
+                   (ps:chain e (prevent-default))
+                   (setf (ps:@ down ghost style left) (+ (ps:@ e client-x) "px")
+                         (ps:@ down ghost style top) (+ (ps:@ e client-y) "px"))))))
+           (ps:create :passive false)))
+         (defun end-press (e cancel)
+           (when down
+             (let ((d down))
+               (setf down nil)
+               (if (ps:@ d ghost)
+                   (progn
+                     (ps:chain d ghost (remove))
+                     (let* ((s (sq (ps:@ d sq)))
+                            (g (and s (ps:chain s (query-selector ".chess-g")))))
+                       (when g (setf (ps:@ g style visibility) "")))
+                     (unless cancel
+                       (let* ((tt (cell (ps:chain document
+                                                  (element-from-point (ps:@ e client-x) (ps:@ e client-y)))))
+                              (ti (and tt (ps:chain tt (get-attribute "data-sq")))))
+                         (when (and ti (not (eql ti (ps:@ d sq)))
+                                    (>= (ps:chain (dests (ps:@ d sq)) (index-of ti)) 0))
+                           (go-move (ps:@ d sq) ti)))))
+                   (when (and (ps:@ d was) (not cancel)) (clear))))))
+         (ps:chain document (add-event-listener "pointerup" (lambda (e) (end-press e false))))
+         (ps:chain document (add-event-listener "pointercancel" (lambda (e) (end-press e t))))
+         (ps:chain document (add-event-listener "dragstart"
+                                                (lambda (e)
+                                                  (when (cell (ps:@ e target))
+                                                    (ps:chain e (prevent-default))))))
+         ;; an arriving move slides: the board as last seen, compared with the board now
+         (let ((anim (setf (ps:@ window chess2d) (ps:create :anim false :runs 0)))
+               (last-seen nil) (copies (array)) (hidden (array)) (anim-t nil) (lq false))
+           (defun snap ()
+             (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+               (if (not tb)
+                   nil
+                   (let ((o (ps:create :ply (ps:chain tb (get-attribute "data-ply")) :sq (ps:create))))
+                     (ps:chain
+                      tb (query-selector-all "td[data-sq]")
+                      (for-each
+                       (lambda (td)
+                         (let ((k (or (ps:chain td (get-attribute "data-k")) ""))
+                               (c (or (ps:chain td (get-attribute "data-c")) "")))
+                           (when (and k c)
+                             (let ((g (ps:chain td (query-selector ".chess-g"))))
+                               (setf (aref (ps:@ o sq) (ps:chain td (get-attribute "data-sq")))
+                                     (ps:create :p (+ c k) :t (if g (ps:@ g text-content) "")
+                                                :color (ps:@ td style color)
+                                                :shadow (ps:@ td style text-shadow)))))))))
+                     o))))
+           (defun key-of (o)
+             (if (not o)
+                 ""
+                 (let ((s (+ (ps:@ o ply) "|")))
+                   (dotimes (i 64)
+                     (let ((x (aref (ps:@ o sq) i)))
+                       (setf s (+ s (if x (ps:@ x p) "..")))))
+                   s)))
+           (defun stop-anim ()
+             (when anim-t (clear-timeout anim-t) (setf anim-t nil))
+             (ps:chain copies (for-each (lambda (h) (ps:chain h (remove)))))
+             (setf copies (array))
+             (ps:chain hidden (for-each (lambda (g) (setf (ps:@ g style visibility) ""))))
+             (setf hidden (array)
+                   (ps:@ anim anim) false))
+           (defun centre (td)
+             (let ((r (ps:chain td (get-bounding-client-rect))))
+               (ps:create :x (+ (ps:@ r left) (/ (ps:@ r width) 2))
+                          :y (+ (ps:@ r top) (/ (ps:@ r height) 2)))))
+           (defun copy-at (td s fs)
+             (let ((h (ps:chain document (create-element "div"))))
+               (setf (ps:@ h class-name) "chess-anim"
+                     (ps:@ h text-content) (ps:@ s t))
+               (let ((p (centre td)))
+                 (setf (ps:@ h style css-text)
+                       (+ "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);left:"
+                          (ps:@ p x) "px;top:" (ps:@ p y) "px;font-size:" fs
+                          ";color:" (ps:@ s color) ";text-shadow:" (ps:@ s shadow))))
+               (ps:chain document body (append-child h))
+               (ps:chain copies (push h))
+               h))
+           (defun dist (a b)
+             (let ((a (+ a)) (b (+ b)))
+               (+ (abs (- (rem a 8) (rem b 8)))
+                  (abs (- (floor (/ a 8)) (floor (/ b 8)))))))
+           (defun look ()
+             (let ((now (snap)))
+               (unless (eql (key-of now) (key-of last-seen))
+                 (let ((prev last-seen)
+                       (own (and (not (not now))
+                                 (eql (parse-int (ps:@ now ply) 10) (ps:@ window chess-own-ply)))))
+                   (setf last-seen now)
+                   (stop-anim)
+                   (when (and now prev (not own))
+                     (let ((pp (parse-int (ps:@ prev ply) 10))
+                           (np (parse-int (ps:@ now ply) 10)))
+                       (when (and (not (is-na-n pp)) (eql np (+ pp 1))
+                                  (not (and (ps:@ window match-media)
+                                            (ps:@ (ps:chain window (match-media "(prefers-reduced-motion: reduce)"))
+                                                  matches))))
+                         (let ((arrived (array)) (left (array)) (movers (array)))
+                           (ps:for-in (k (ps:@ now sq))
+                             (when (or (not (aref (ps:@ prev sq) k))
+                                       (not (eql (ps:@ (aref (ps:@ prev sq) k) p) (ps:@ (aref (ps:@ now sq) k) p))))
+                               (ps:chain arrived (push k))))
+                           (ps:for-in (k (ps:@ prev sq))
+                             (when (or (not (aref (ps:@ now sq) k))
+                                       (not (eql (ps:@ (aref (ps:@ now sq) k) p) (ps:@ (aref (ps:@ prev sq) k) p))))
+                               (ps:chain left (push k))))
+                           (ps:chain
+                            arrived
+                            (for-each
+                             (lambda (tt)
+                               (let ((best -1) (bd 1000000000))
+                                 (dotimes (j (ps:@ left length))
+                                   (when (eql (ps:@ (aref (ps:@ prev sq) (aref left j)) p)
+                                              (ps:@ (aref (ps:@ now sq) tt) p))
+                                     (let ((d (dist (aref left j) tt)))
+                                       (when (< d bd) (setf bd d best j)))))
+                                 (when (>= best 0)
+                                   (ps:chain movers
+                                             (push (ps:create :from (aref (ps:chain left (splice best 1)) 0)
+                                                              :to tt))))))))
+                           (when (and (>= (ps:@ movers length) 1) (<= (ps:@ movers length) 2))
+                             (incf (ps:@ anim runs))
+                             (setf (ps:@ anim anim) t)
+                             (ps:chain
+                              movers
+                              (for-each
+                               (lambda (m)
+                                 (let ((a (sq (ps:@ m from))) (z (sq (ps:@ m to))))
+                                   (when (and a z)
+                                     (let ((h (copy-at a (aref (ps:@ prev sq) (ps:@ m from))
+                                                       (ps:@ (get-computed-style z) font-size)))
+                                           (q (centre z))
+                                           (g (ps:chain z (query-selector ".chess-g"))))
+                                       (when g
+                                         (setf (ps:@ g style visibility) "hidden")
+                                         (ps:chain hidden (push g)))
+                                       (ps:chain h (get-bounding-client-rect))
+                                       (setf (ps:@ h style transition) "left 1500ms ease-in-out,top 1500ms ease-in-out"
+                                             (ps:@ h style left) (+ (ps:@ q x) "px")
+                                             (ps:@ h style top) (+ (ps:@ q y) "px"))))))))
+                             (ps:chain
+                              left
+                              (for-each
+                               (lambda (f)
+                                 (let ((a (sq f)))
+                                   (when a
+                                     (let ((h (copy-at a (aref (ps:@ prev sq) f)
+                                                       (ps:@ (get-computed-style a) font-size))))
+                                       (ps:chain h (get-bounding-client-rect))
+                                       (setf (ps:@ h style transition) "opacity 1500ms ease-in-out"
+                                             (ps:@ h style opacity) "0")))))))
+                             (setf anim-t (set-timeout stop-anim 1500)))))))))))
+           (defun ours (r)
+             (if (not (eql (ps:@ r type) "childList"))
+                 false
+                 (let ((ns (ps:chain (array) slice (call (ps:@ r added-nodes))
+                                     (concat (ps:chain (array) slice (call (ps:@ r removed-nodes)))))))
+                   (and (> (ps:@ ns length) 0)
+                        (ps:chain ns (every (lambda (n)
+                                              (and (ps:@ n class-list)
+                                                   (ps:chain n class-list (contains "chess-anim"))))))))))
+           ;; the slide is set up in the observer itself, before the browser paints: deferred to a
+           ;; later task, the new position was painted once first, the piece flashing on its new
+           ;; square (public-16)
+           (ps:try
+            (ps:chain (ps:new (-mutation-observer
+                               (lambda (rs)
+                                 (unless (ps:chain rs (every ours))
+                                   (look)
+                                   (unless lq
+                                     (setf lq t)
+                                     (set-timeout (lambda () (setf lq false) (look)) 0))))))
+                      (observe (ps:@ document body)
+                               (ps:create "subtree" t "childList" t "attributes" t
+                                          "attributeFilter" (array "data-k" "data-c" "data-ply"))))
+            (:catch (e) (ps:chain console (warn "chess2d observer" e))))
+           (look)))))))
 
 ;;; Check made plain (public-18b), the page's first script in Parenscript.  The flat board's
 ;;; table says which king is in check and which pieces give it (data-check, data-checkers,
@@ -3362,81 +3574,199 @@ function eye(){var g=window.GWL_XITE;if(!g||typeof g.pose!=='function'){return n
 setInterval(tick,300);
 })();")
 
+(defparameter *cs-page-body-js*
+  (cs-ps
+   '(progn
+     (defun banner (m)
+       (let ((b (ps:chain document (get-element-by-id "chess-net"))))
+         (unless b
+           (setf b (ps:chain document (create-element "div")))
+           (setf (ps:@ b id) "chess-net"
+                 (ps:@ b style css-text) "position:fixed;top:0;left:0;right:0;z-index:10000;background:#fbbf24;color:#1f2937;text-align:center;padding:8px 12px;font-weight:bold")
+           (ps:chain document body (append-child b)))
+         (setf (ps:@ b text-content) m)))
+     (defun unbanner ()
+       (let ((b (ps:chain document (get-element-by-id "chess-net"))))
+         (when b (ps:chain b (remove)))))
+     ;; why the page is incomplete, from the browser's own record of the ajax script requests
+     (defun why ()
+       (let ((w ""))
+         (ps:try
+          (ps:chain (or (ps:chain performance (get-entries-by-type "resource")) (array))
+                    (for-each
+                     (lambda (e)
+                       (when (ps:chain (ps:regex "/gdlajax/i") (test (ps:@ e name)))
+                         (let ((s (ps:@ e response-status)))
+                           (setf w (if s
+                                       (if (eql s 429)
+                                           " (the server refused a script: too many requests from this address)"
+                                           (+ " (a script came back " s ")"))
+                                       " (a script did not arrive)")))))))
+          (:catch (x)))
+         (or w " (a script of the page did not load)")))
+     (defun put (id v)
+       (let ((e (ps:chain document (get-element-by-id id))))
+         (when e
+           (setf (ps:@ e value) v)
+           (ps:chain e (dispatch-event (ps:new (-event "change")))))))
+     (defun link-for (tt)
+       (let ((q (ps:new (-u-r-l-search-params (ps:@ location search)))))
+         (cond ((ps:chain q (get "d"))
+                (+ (ps:@ location origin) "/prompt-lab/d/" (ps:chain q (get "d"))
+                   "?d=" (ps:chain q (get "d")) "&table=" tt))
+               ((ps:chain q (get "session"))
+                (+ (ps:@ location origin) "/prompt-lab/app?session=" (ps:chain q (get "session"))
+                   "&table=" tt))
+               (t
+                (+ (ps:@ location origin) "/chaturanga?"
+                   (if (ps:chain q (get "backend"))
+                       (+ "backend=" (encode-u-r-i-component (ps:chain q (get "backend"))) "&")
+                       "")
+                   "table=" tt)))))
+     ;; public-19b: at a table the address bar shows the table's share link, never the page's
+     ;; own session address (which acts as this page); a reload or a copied address opens a new
+     ;; page for the same table, and the seat follows the browser's key
+     (defun url ()
+       (let* ((tb (ps:chain document (query-selector "table.chess-board")))
+              (tt (and tb (ps:chain tb (get-attribute "data-table")))))
+         (when (and tt (ps:@ history replace-state))
+           (let ((l (link-for tt)))
+             (unless (eql (ps:@ location href) l)
+               (ps:try (ps:chain history (replace-state (ps:@ history state) "" l))
+                       (:catch (x))))))))
+     (defun fill ()
+       (let ((e (ps:chain document (query-selector ".chess-link-box"))))
+         (when e
+           (let ((tt (ps:chain e (get-attribute "data-table"))))
+             (when tt
+               (ps:chain local-storage (set-item "chess-table" tt))
+               (let ((l (link-for tt)))
+                 (unless (eql (ps:@ e value) l) (setf (ps:@ e value) l))))))))
+     (defun look ()
+       (let ((seated (not (not (ps:chain document (query-selector ".chess-seated"))))))
+         (dolist (id (array "chess-setup" "chess-namebox" "chess-hero"))
+           (let ((s (ps:chain document (get-element-by-id id))))
+             (when s (setf (ps:@ s style display) (if seated "none" "")))))
+         (setf (ps:@ document title)
+               (if (ps:chain document (query-selector ".chess-myturn")) "Your move - Chess" "Chess"))
+         (let ((n (ps:chain document (query-selector ".chess-local-note")))
+               (b (ps:chain document (query-selector ".chess-link-box"))))
+           (when (and n b (ps:@ b value))
+             (let ((h ""))
+               (ps:try (setf h (ps:@ (ps:new (-u-r-l (ps:@ b value))) hostname))
+                       (:catch (x)))
+               (setf (ps:@ n style display)
+                     (if (or (eql h "localhost") (eql h "127.0.0.1")) "" "none")))))))
+     (defun tick () (fill) (look) (url))
+     (ps:var last-beat nil)
+     (ps:var still 0)
+     (defun recent ()
+       (< (- (ps:chain -date (now))
+             (parse-int (or (ps:chain session-storage (get-item "chess-reload")) "0") 10))
+          120000))
+     ;; the watchdog: the page's beat attribute stuck for three looks means the stream is gone;
+     ;; reload, unless the visitor is typing or a reload was tried in the last two minutes
+     (defun dog ()
+       (let* ((e (ps:chain document (query-selector "[data-beat]")))
+              (b (if e (ps:chain e (get-attribute "data-beat")) "")))
+         (if (and (not (eql last-beat nil)) (eql b last-beat))
+             (incf still)
+             (setf still 0))
+         (setf last-beat b)
+         (if (< still 3)
+             (unbanner)
+             (progn
+               (banner "Connection lost. Reconnecting...")
+               (let ((ae (ps:@ document active-element)))
+                 (unless (or (and ae (or (eql (ps:@ ae tag-name) "TEXTAREA")
+                                         (and (eql (ps:@ ae tag-name) "INPUT")
+                                              (not (ps:chain (ps:regex "/^(button|checkbox|radio|submit|hidden)$/")
+                                                             (test (ps:@ ae type)))))))
+                             (recent))
+                   (ps:chain (fetch (ps:@ location href) (ps:create :cache "no-store"))
+                             (then (lambda (r)
+                                     (when (and (ps:@ r ok) (not (recent)))
+                                       (ps:chain session-storage
+                                                 (set-item "chess-reload" (-string (ps:chain -date (now)))))
+                                       (ps:chain location (reload)))))
+                             (catch (lambda ())))))))))
+     ;; no gdlAjax: a script of the page did not arrive; reload up to three times, slower each time
+     (if (not (eql (typeof gdl-ajax) "function"))
+         (let ((tries (or (parse-int (or (ps:chain session-storage (get-item "chess-retry")) "0") 10) 0)))
+           (if (>= tries 3)
+               (banner (+ "The page did not load completely" (why) ". Please reload in a minute."))
+               (progn
+                 (banner (+ "The page did not load completely" (why) ". Reloading..."))
+                 (ps:chain session-storage (set-item "chess-retry" (-string (+ tries 1))))
+                 (set-timeout (lambda () (ps:chain location (reload)))
+                              (aref (array 8000 20000 45000) tries)))))
+         (progn
+           (ps:chain session-storage (remove-item "chess-retry"))
+           ;; the visitor key: 16 random characters, kept in the browser
+           (let ((k (ps:chain local-storage (get-item "chess-visitor"))))
+             (when (or (not k) (not (ps:chain (ps:regex "/^[a-z0-9]{16}$/") (test k))))
+               (setf k "")
+               (let ((c "abcdefghijklmnopqrstuvwxyz0123456789")
+                     (a (ps:new (-uint8-array 16))))
+                 (ps:chain crypto (get-random-values a))
+                 (dotimes (i 16) (setf k (+ k (aref c (rem (aref a i) 36))))))
+               (ps:chain local-storage (set-item "chess-visitor" k)))
+             (let* ((p (ps:new (-u-r-l-search-params (ps:@ location search))))
+                    (tt (or (ps:chain p (get "table")) (ps:chain local-storage (get-item "chess-table")) "")))
+               (when tt (ps:chain local-storage (set-item "chess-table" tt)))
+               (let ((nm (or (ps:chain local-storage (get-item "chess-name")) "")))
+                 (put (ps:@ ids key) k)
+                 (let ((ne (ps:chain document (get-element-by-id (ps:@ ids name)))))
+                   (when ne
+                     (setf (ps:@ ne value) nm)
+                     (ps:chain ne (add-event-listener
+                                   "input"
+                                   (lambda () (ps:chain local-storage (set-item "chess-name" (ps:@ ne value))))))))
+                 (when nm (put (ps:@ ids name) nm))
+                 (set-timeout (lambda ()
+                                (when tt (put (ps:@ ids table) tt))
+                                (set-timeout (if (ps:chain p (get "table")) arrive-link arrive) 400))
+                              300))))
+           (setf (ps:@ window chess-link-for) link-for)
+           (setf (ps:@ window chess-show3d)
+                 (lambda ()
+                   (let ((c (ps:chain document (query-selector "#chess-3d-opts input[type=checkbox]"))))
+                     (when (and c (not (ps:@ c checked))) (ps:chain c (click))))
+                   (let ((o (ps:chain document (get-element-by-id "chess-3d-opts"))))
+                     (when (and o (ps:@ o scroll-into-view))
+                       (ps:chain o (scroll-into-view (ps:create :behavior "smooth" :block "start")))))))
+           (setf (ps:@ window chess-copy)
+                 (lambda ()
+                   (let ((e (ps:chain document (query-selector ".chess-link-box"))))
+                     (when e
+                       (ps:chain e (select))
+                       (if (ps:@ navigator clipboard)
+                           (ps:chain navigator clipboard (write-text (ps:@ e value)))
+                           (ps:chain document (exec-command "copy")))))))
+           (set-interval dog 10000)
+           (set-interval poll 10000)
+           (set-timeout poll 1500)
+           (set-interval tick 500)
+           (tick))))))
+
 (defun cs-page-js (poll-call arrive-call link-call key-id name-id table-id arrive-key-call link-key-call)
   "The page's small script: the visitor key and table from the browser, arrival, the link.
 The arrival calls carry the key, name and table fields with them (or the key alone when the
 page shows no name and table fields), so the server has them before it seats anyone: sent as
-separate changes, a slow server could take the arrival first and seat no one."
+separate changes, a slow server could take the arrival first and seat no one.
+
+The calls are the server's own ajax JS, so they stay in this small preamble as text; the body
+is Parenscript, compiled once at load (*cs-page-body-js*), and finds the control ids in ids."
   (format nil "(function(){
 function ev(){return {target:document.body,preventDefault:function(){},stopPropagation:function(){}};}
 function poll(){var event=ev();~a}
 function fields(){return !!document.getElementById('~a')&&!!document.getElementById('~a');}
 function arrive(){var event=ev();if(fields()){~a}else{~a}}
 function arriveLink(){var event=ev();if(fields()){~a}else{~a}}
-function banner(m){var b=document.getElementById('chess-net');
-if(!b){b=document.createElement('div');b.id='chess-net';b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:10000;background:#fbbf24;color:#1f2937;text-align:center;padding:8px 12px;font-weight:bold';document.body.appendChild(b);}
-b.textContent=m;}
-function unbanner(){var b=document.getElementById('chess-net');if(b){b.remove();}}
-function why(){var w='';try{(performance.getEntriesByType('resource')||[]).forEach(function(e){if(/gdlajax/i.test(e.name)){var s=e.responseStatus;w=s?(s===429?' (the server refused a script: too many requests from this address)':' (a script came back '+s+')'):' (a script did not arrive)';}});}catch(x){}return w||' (a script of the page did not load)';}
-if(typeof gdlAjax!=='function'){var tries=parseInt(sessionStorage.getItem('chess-retry')||'0',10)||0;
-if(tries>=3){banner('The page did not load completely'+why()+'. Please reload in a minute.');return;}
-banner('The page did not load completely'+why()+'. Reloading...');sessionStorage.setItem('chess-retry',String(tries+1));
-setTimeout(function(){location.reload();},[8000,20000,45000][tries]);return;}
-sessionStorage.removeItem('chess-retry');
-var k=localStorage.getItem('chess-visitor');
-if(!k||!/^[a-z0-9]{16}$/.test(k)){k='';var c='abcdefghijklmnopqrstuvwxyz0123456789';var a=new Uint8Array(16);crypto.getRandomValues(a);for(var i=0;i<16;i++){k+=c[a[i]%36];}localStorage.setItem('chess-visitor',k);}
-var p=new URLSearchParams(location.search);
-var t=p.get('table')||localStorage.getItem('chess-table')||'';if(t){localStorage.setItem('chess-table',t);}
-function put(id,v){var e=document.getElementById(id);if(e){e.value=v;e.dispatchEvent(new Event('change'));}}
-var nm=localStorage.getItem('chess-name')||'';
-put('~a',k);
-var ne=document.getElementById('~a');
-if(ne){ne.value=nm;ne.addEventListener('input',function(){localStorage.setItem('chess-name',ne.value);});}
-if(nm){put('~a',nm);}
-setTimeout(function(){if(t){put('~a',t);}setTimeout(p.get('table')?arriveLink:arrive,400);},300);
-function linkFor(t){
-var q=new URLSearchParams(location.search);
-if(q.get('d')){return location.origin+'/prompt-lab/d/'+q.get('d')+'?d='+q.get('d')+'&table='+t;}
-if(q.get('session')){return location.origin+'/prompt-lab/app?session='+q.get('session')+'&table='+t;}
-return location.origin+'/chaturanga?'+(q.get('backend')?'backend='+encodeURIComponent(q.get('backend'))+'&':'')+'table='+t;}
-window.chessLinkFor=linkFor;
-/* public-19b: at a table the address bar shows the table's share link, never the page's own
-   session address (which acts as this page); a reload or a copied address opens a new page
-   for the same table, and the seat follows the browser's key */
-function url(){var tb=document.querySelector('table.chess-board'),t=tb&&tb.getAttribute('data-table');
-if(!t||!history.replaceState){return;}var l=linkFor(t);
-if(location.href!==l){try{history.replaceState(history.state,'',l);}catch(x){}}}
-function fill(){var e=document.querySelector('.chess-link-box');if(!e){return;}
-var t=e.getAttribute('data-table');if(!t){return;}
-localStorage.setItem('chess-table',t);var l=linkFor(t);if(e.value!==l){e.value=l;}}
-function look(){
-var seated=!!document.querySelector('.chess-seated');
-var s=document.getElementById('chess-setup');if(s){s.style.display=seated?'none':'';}
-var nb=document.getElementById('chess-namebox');if(nb){nb.style.display=seated?'none':'';}
-var hero=document.getElementById('chess-hero');if(hero){hero.style.display=seated?'none':'';}
-document.title=document.querySelector('.chess-myturn')?'Your move - Chess':'Chess';
-var n=document.querySelector('.chess-local-note');var b=document.querySelector('.chess-link-box');
-if(n&&b&&b.value){var h='';try{h=new URL(b.value).hostname;}catch(x){}n.style.display=(h==='localhost'||h==='127.0.0.1')?'':'none';}}
-function tick(){fill();look();url();}
-window.chessShow3d=function(){var c=document.querySelector('#chess-3d-opts input[type=checkbox]');if(c&&!c.checked){c.click();}
-var o=document.getElementById('chess-3d-opts');if(o&&o.scrollIntoView){o.scrollIntoView({behavior:'smooth',block:'start'});}};
-window.chessCopy=function(){var e=document.querySelector('.chess-link-box');if(!e){return;}
-e.select();if(navigator.clipboard){navigator.clipboard.writeText(e.value);}else{document.execCommand('copy');}};
-var lastBeat=null,still=0;
-function dog(){var e=document.querySelector('[data-beat]');var b=e?e.getAttribute('data-beat'):'';
-if(lastBeat!==null&&b===lastBeat){still++;}else{still=0;}
-lastBeat=b;
-if(still<3){unbanner();return;}
-banner('Connection lost. Reconnecting...');
-var ae=document.activeElement;
-if(ae&&(ae.tagName==='TEXTAREA'||(ae.tagName==='INPUT'&&!/^(button|checkbox|radio|submit|hidden)$/.test(ae.type)))){return;}
-function recent(){return Date.now()-parseInt(sessionStorage.getItem('chess-reload')||'0',10)<120000;}
-if(recent()){return;}
-fetch(location.href,{cache:'no-store'}).then(function(r){if(r.ok&&!recent()){sessionStorage.setItem('chess-reload',String(Date.now()));location.reload();}}).catch(function(){});}
-setInterval(dog,10000);
-setInterval(poll,10000);setTimeout(poll,1500);setInterval(tick,500);tick();
+var ids={key:'~a',name:'~a',table:'~a'};
+~a
 })();" poll-call name-id table-id arrive-call arrive-key-call link-call link-key-call
-          key-id name-id name-id table-id))
+          key-id name-id table-id *cs-page-body-js*))
 
 (defparameter *cs-skies*
   '(("park-midday" "Park, midday" "0.585 0.67 0.36")
@@ -3800,8 +4130,16 @@ writes attributes as they are); empty for no sky."
         ;; the page asks its own tree to look at the shared table every 1.5 s
         (:div :style "display:none" (str (the key-control html-string)) (str (the act-key-control html-string)))
         ;; public-19b: the act-key field always holds this browser's key (sent with seat actions)
-        (:script (str (format nil "(function(){var id='~a';function f(){var e=document.getElementById(id),k='';try{k=localStorage.getItem('chess-visitor')||'';}catch(x){}if(e&&k&&e.value!==k){e.value=k;}}f();setInterval(f,500);})();"
-                              (symbol-name (the act-key-control id)))))
+        (:script (str (cs-ps `((lambda ()
+                                 (let ((id ,(symbol-name (the act-key-control id))))
+                                   (defun f ()
+                                     (let ((e (ps:chain document (get-element-by-id id))) (k ""))
+                                       (ps:try (setf k (or (ps:chain local-storage (get-item "chess-visitor")) ""))
+                                               (:catch (x)))
+                                       (when (and e k (not (eql (ps:@ e value) k)))
+                                         (setf (ps:@ e value) k))))
+                                   (f)
+                                   (set-interval f 500)))))))
         (str (the beat-section div))
         (:script (str (let ((all (list (the key-control) (the name-control) (the table-control)))
                             (key (list (the key-control))))
