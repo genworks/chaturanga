@@ -722,18 +722,23 @@
      ;; seats are no longer freed by time: only Leave seat or a claim frees one
      (the (tidy!)))
    (play-raw! (visitor from to)
-     (let ((s (the (seat-of visitor))))
-       (cond ((null s) :watcher)
-             ((not (the both-seated?)) :waiting)
-             ((not (eq (the-object s color) (the turn))) :not-your-turn)
-             ((not (eq (the game-status) :playing)) :game-over)
-             (t (let ((mv (find-if (lambda (m) (and (= (first m) from) (= (second m) to)))
-                                   (the-object (the position-now) legal-moves))))
-                  (cond (mv (the game (set-slot! :moves (append (the game moves) (list mv))))
-                            (the (set-slot! :moved-at (get-universal-time)))
-                            (the (maybe-think!))
-                            :ok)
-                        (t :illegal)))))))
+     ;; the checks, the legal-move lookup and the append under one lock (public-22b): unlocked,
+     ;; two moves sent at once (the same seat from two tabs), or a move beside Undo, New game or
+     ;; the computer's reply, could each be checked against the old position and appended to
+     ;; the new move list -- two moves for one side, and a list the game can no longer replay
+     (cs-with-lock
+       (let ((s (the (seat-of visitor))))
+         (cond ((null s) :watcher)
+               ((not (the both-seated?)) :waiting)
+               ((not (eq (the-object s color) (the turn))) :not-your-turn)
+               ((not (eq (the game-status) :playing)) :game-over)
+               (t (let ((mv (find-if (lambda (m) (and (= (first m) from) (= (second m) to)))
+                                     (the-object (the position-now) legal-moves))))
+                    (cond (mv (the game (set-slot! :moves (append (the game moves) (list mv))))
+                              (the (set-slot! :moved-at (get-universal-time)))
+                              (the (maybe-think!))
+                              :ok)
+                          (t :illegal))))))))
    (new-game-raw! ()
      (cs-with-lock
        (the (set-slot! :generation (1+ (the generation))))
@@ -2770,11 +2775,11 @@ function setup(scene,cont){
    fs2.coord=co;fs2.texCoord=tc;fs2.coordIndex=new X3D.MFInt32(0,1,2,3,-1);fs2.solid=false;um.emissiveColor=col(1,1,1);
    ap.material=um;ap.texture=tex;sh.appearance=ap;sh.geometry=fs2;t.children.push(sh);t.children.push(ts);pg.children.push(t);
    cb(ts,'touchTime',function(){panelPick(k);});tiles.push({key:k,x:x,y:y});});
-  var cue=tf(0,H/2+0.05,0),csw=mk('Switch'),csh=mk('Shape'),cap=mk('Appearance'),cum=mk('UnlitMaterial'),ctx=mk('Text'),cfs=mk('FontStyle');
-  cfs.size=0.035;cfs.justify=new X3D.MFString('MIDDLE','MIDDLE');ctx.string=new X3D.MFString('Loading...');ctx.fontStyle=cfs;cum.emissiveColor=col(1,1,1);
-  cap.material=cum;csh.appearance=cap;csh.geometry=ctx;csw.whichChoice=-1;csw.children.push(csh);cue.children.push(csw);pg.children.push(cue);
+  /* public-22b: the Loading line is made later (panelCue): X_ITE knows Text and FontStyle only once
+     its Text component has loaded, and a scene built before that threw here, losing the panel */
+  var cue=tf(0,H/2+0.05,0);pg.children.push(cue);
   psw.children.push(pg);pt.children.push(psw);scene.rootNodes.push(pt);
-  UI.panel={sw:psw,tf:pt,tiles:tiles,frame:frame,cue:csw,on:false,waiting:null};st.panelTiles=N;}catch(x){rec(x);}
+  UI.panel={sw:psw,tf:pt,tiles:tiles,frame:frame,cue:null,cueTf:cue,scene:scene,on:false,waiting:null};st.panelTiles=N;}catch(x){rec(x);}
  for(var d=0;d<64;d++){(function(d){
   var pt=tf(sqX(d),sqY(d),3),pts=mk('TouchSensor'),pb=mk('Shape'),pa=mk('Appearance'),pm=mk('Material'),bx=mk('Box');
   pm.transparency=1;pa.material=pm;bx.size=vec(590,590,6);pb.appearance=pa;pb.geometry=bx;pts.enabled=false;
@@ -2982,11 +2987,17 @@ function panelStep(sess,f){if(!UI||!UI.panel){return;}var ss=sess.inputSources||
     UI.panel.tf.rotation=new X3D.SFRotation(0,1,0,Math.atan2(-fx,-fz));panelShow(true);st.panelOpens++;}}}
  panelDown=on;}
 function panelShow(on){if(!UI||!UI.panel){return;}UI.panel.on=on;st.panelOn=on;setSw(UI.panel.sw,on);
- if(!on){UI.panel.waiting=null;setSw(UI.panel.cue,false);}else{panelMark();}}
+ if(!on){UI.panel.waiting=null;if(UI.panel.cue){setSw(UI.panel.cue,false);}}else{panelCue();panelMark();}}
+/* the panel's Loading line, made once X_ITE's Text component is in (coordTick asks for it) */
+function panelCue(){var P=UI&&UI.panel;if(!P){return null;}if(P.cue||CO.text!=='loaded'){return P.cue;}
+ try{var s=P.scene,csw=s.createNode('Switch'),csh=s.createNode('Shape'),cap=s.createNode('Appearance'),cum=s.createNode('UnlitMaterial'),ctx=s.createNode('Text'),cfs=s.createNode('FontStyle');
+  cfs.size=0.035;cfs.justify=new X3D.MFString('MIDDLE','MIDDLE');ctx.string=new X3D.MFString('Loading...');ctx.fontStyle=cfs;cum.emissiveColor=col(1,1,1);
+  cap.material=cum;csh.appearance=cap;csh.geometry=ctx;csw.whichChoice=-1;csw.children.push(csh);P.cueTf.children.push(csw);P.cue=csw;st.panelCue=true;}catch(x){rec(x);}
+ return P.cue;}
 function panelMark(){var s=document.querySelector('#chess-sky-field select'),k=s?s.value:'';
  var t=UI.panel.tiles.filter(function(x){return x.key===k;})[0];if(t){UI.panel.frame.translation=vec(t.x,t.y,-0.004);}}
 function panelPick(k){var s=document.querySelector('#chess-sky-field select');if(!s||!UI||!UI.panel){return;}st.panelPicks++;
- if(s.value!==k){s.value=k;s.dispatchEvent(new Event('change',{bubbles:true}));UI.panel.waiting=k;setSw(UI.panel.cue,true);}
+ if(s.value!==k){s.value=k;s.dispatchEvent(new Event('change',{bubbles:true}));UI.panel.waiting=k;var c=panelCue();if(c){setSw(c,true);}}
  else{panelShow(false);}panelMark();}
 function panelWait(){if(UI&&UI.panel&&UI.panel.waiting&&(st.sky||'').indexOf(UI.panel.waiting+'-sky')>=0){panelShow(false);}}
 st.panelPick=function(k){panelPick(k);};
