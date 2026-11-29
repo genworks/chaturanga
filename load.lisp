@@ -25,5 +25,15 @@
 ;; compiled in a lab session or deployment (where the lab's files door serves them).  The
 ;; folder is also what a deploy sends: pl-deploy --files /projects/tmp-shots/chess-lab/sky-atlas
 ;; (one <set>-sky.jpg a set: a deployment carries at most 10 files and 8 MB)
+;; the server keeps an exact entry for each file it has served from a directory, which outlives a
+;; change of folder (public-25: the old sky-atlas-24 pieces-fine.json went on being served after
+;; the move to sky-atlas-25): drop those first, so every file comes from the folder named below
+(let ((exact (ignore-errors (net.aserve::locator-info (first (net.aserve::wserver-locators net.aserve:*wserver*))))))
+  (when (hash-table-p exact)
+    (let ((stale nil))
+      (maphash (lambda (k v) (declare (ignore v))
+                 (when (and (stringp k) (eql 0 (search "/chaturanga-files/" k))) (push k stale)))
+               exact)
+      (dolist (k stale) (remhash k exact)))))
 (net.aserve:publish-directory :prefix "/chaturanga-files/"
-                              :destination "/projects/tmp-shots/chess-lab/sky-atlas-24/")
+                              :destination "/projects/tmp-shots/chess-lab/sky-atlas-25/")

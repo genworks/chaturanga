@@ -1541,7 +1541,8 @@ and turned by HEADING."
              :weights (getf (nth (the-child index) (the surface-specs)) :weights))))
 
 (defun cs-piece-json (detail)
-  "The six Staunton kinds' meshes at DETAIL (:fine or :coarse), as the JSON text the page's
+  "The six Staunton kinds' meshes at DETAIL (:fine or :coarse), and (public-25) the table-top
+table and stool as kinds T and S, as the JSON text the page's
 script builds its 3D pieces from (public-18): the files pieces-fine.json and
 pieces-coarse.json, which the lab's files door serves, so no page holds a piece on the
 server.  Each kind faces +y (White's way; the page turns Black's half a turn) at park size:
@@ -1572,8 +1573,13 @@ Normal is a USE of another piece's (the chess rig, P4b)."
       (let ((p0 (make-object 'staunton-pawn)))
         (format out "{\"set\":\"staunton\",\"detail\":\"~(~a~)\",\"square\":600,\"colors\":{\"w\":~a,\"b\":~a},\"kinds\":{"
                 detail (rgb (the-object p0 light-color)) (rgb (the-object p0 dark-color))))
-      (loop for k in '(#\K #\Q #\R #\B #\N #\P) for kfirst = t then nil
-            do (let ((p (make-object (bp-piece-type :staunton k) :detail detail :white? t)))
+      ;; public-25: then the table-top furniture, the table (T) and the stool (S), at a chord
+      ;; tolerance scaled to their size (60 units fine: 6 mm at table-top)
+      (loop for k in '(#\K #\Q #\R #\B #\N #\P #\T #\S) for kfirst = t then nil
+            do (let ((p (case k
+                          (#\T (make-object 'park-table :detail detail :white? t :fine-tolerance 60))
+                          (#\S (make-object 'park-stool :detail detail :white? t :fine-tolerance 60))
+                          (t (make-object (bp-piece-type :staunton k) :detail detail :white? t)))))
                  (format out "~:[,~;~]\"~a\":{\"groups\":[" kfirst k)
                  (loop for g in (the-object p groups)
                        for (points tris normals tex) in (the-object p local-meshes)
@@ -1954,6 +1960,36 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                          :lateral *bp-y* :dir *bp-z*)
                 (bp-tube '((0 0 1168 20 15 1.15) (0 0 1110 20 20 1.15) (0 0 1056 20 28 1.15 2) (0 0 1056 0 0 1.15))
                          :lateral *bp-y* :dir *bp-z*))))))
+
+;;; public-25: the table-top furniture -- a stone park chess table and two stools, turned like
+;;; the pieces and sent with them (cs-piece-json's kinds T and S).  Units are the board's
+;;; (park-size mm, a square 600).  At table-top size the world is scaled 1:10, so 7,580 units are
+;;; the 0.758 m from the floor to the board's top (data-xr): the table stands from the floor to
+;;; the board's underside (z -60), and the page sets a stool where the headset seat puts each
+;;; player, 0.65 m (6,500 units) from the board's center.
+(defparameter *cs-table-floor* -7580)
+
+(define-object park-table (bp-piece)
+  :computed-slots
+  ;; a round top 0.86 m across with a rounded edge, flush with the board's underside; a turned
+  ;; pedestal; a flared foot on the floor
+  ((patches
+    (let ((f *cs-table-floor*))
+      (list (bp-rev (list (list 0 f) (list 2500 f) (list 2600 (+ f 60) 2)
+                          (list 2580 (+ f 260)) (list 2200 (+ f 420)) (list 1300 (+ f 700))
+                          (list 950 (+ f 1300)) (list 820 -5200) (list 780 -2600) (list 850 -1500)
+                          (list 1200 -900) (list 2200 -660) (list 3600 -580) (list 4200 -560)
+                          (list 4320 -470) (list 4340 -250) (list 4300 -110) (list 4150 -60 2) (list 0 -60))))))))
+
+(define-object park-stool (bp-piece)
+  :computed-slots
+  ;; a stone drum stool, 0.34 m across and 0.45 m high, a waist and a rounded seat
+  ((patches
+    (let ((f *cs-table-floor*))
+      (list (bp-rev (list (list 0 f) (list 1500 f) (list 1560 (+ f 70) 2)
+                          (list 1450 (+ f 400)) (list 1150 (+ f 1600)) (list 1100 (+ f 2800))
+                          (list 1350 (+ f 3700)) (list 1650 (+ f 4250)) (list 1700 (+ f 4380))
+                          (list 1620 (+ f 4480)) (list 1400 (+ f 4500) 2) (list 0 (+ f 4500)))))))))
 
 (define-object model (base-object)
   ;; The board and the lawn only.  The page's script builds the pieces itself, from
@@ -2737,7 +2773,12 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
 ;;; is added to or removed from the scene while a press is handled.  A headset gets touch
 ;;; sensors only: click a piece, then click a marker.  A move is played by clicking the 2D
 ;;; board's hidden button, exactly as the 2D board does.
-(defparameter *cs-3d-js* "(function(){
+(defparameter *cs-3d-js*
+  ;; public-25: the script's last part is Parenscript (the stone board and the table-top
+  ;; furniture); the rest is still the string until Parenscript stage 2
+  (concatenate
+   'string
+   "(function(){
 var SQ=600,KEY='chess3d',VPID=null;
 var st=window.chess3d={proxies:[],selected:null,markers:[],hover:null,drag:null,anim:false,redraws:0,ghost:false,ghostKinds:0,
  lastError:'',earlierError:sessionStorage.getItem('chess-3d-error')||''};
@@ -3306,7 +3347,7 @@ function teleStep(sess,f,world,t){
   if(p){var pose=f.getViewerPose(RS);
    if(pose){var h=pose.transform.position,w=world.translation;
     world.translation=vec(w.x-(p[0]-h.x),w.y,w.z-(p[1]-h.z));st.teleports++;}}}
- if(UI&&UI.aim){if(aim){UI.aim.tf.translation=vec(aim[0],0.01,aim[1]);}setSw(UI.aim.sw,!!aim);}
+ if(UI&&UI.aim){if(aim){UI.aim.tf.translation=vec(aim[0],0.03,aim[1]);}setSw(UI.aim.sw,!!aim);}
  st.aim=aim?[aim[0],aim[1]]:null;}
 function ringStep(f,t){if(!UI||!UI.ring){return;}
  var on=lastWalk!==null&&t-lastWalk<300,pose=on?f.getViewerPose(RS):null;
@@ -3434,14 +3475,16 @@ function boardTick(){if(!shown3d()){return;}var v=vp();if(!v||!v.browser||typeof
    BD.ground=bdAp(cont.children[0],0);BD.baize=T.baize;BD.scene=scene;BD.table=null;st.board='wood';}
   catch(e){rec(e);return;}}
  var tbl=isTable();
+ /* public-25: at table-top size the board stands on the park table, so the ground is no longer
+    the baize at table height: the lawn (colored by the sky) goes down to the floor, 7,580 units
+    below the board's top, and six times wider.  Set only when the size changes */
  if(BD.ground&&tbl!==BD.table){BD.table=tbl;
-  try{if(tbl){var gt=scene.createNode('TextureTransform');gt.scale=new X3D.SFVec2f(8,8);
-     BD.ground.texture=BD.baize;BD.ground.textureTransform=gt;if(BD.ground.material){BD.ground.material.diffuseColor=col(1,1,1);}}
-   else{BD.ground.texture=null;SKY.key=null;}}catch(e){rec(e);}
-  st.board=tbl?'wood, baize':'wood, lawn';}
- /* a change of sky recolors the ground: under the baize it stays white */
- if(BD.ground&&BD.table){try{var gm=BD.ground.material,gc=gm&&gm.diffuseColor;
-   if(gc&&(gc.r!==1||gc.g!==1||gc.b!==1)){gm.diffuseColor=col(1,1,1);}}catch(e){}}}
+  try{BD.ground.texture=null;SKY.key=null;var gt=cont.children[0];
+   /* the lawn's own place kept as numbers: a field read back is the live field, which the
+      first set would change under it */
+   if(gt&&gt.translation){if(BD.gtScene!==scene){var t0=gt.translation,s0=gt.scale;BD.gtScene=scene;BD.gt0=[t0.x,t0.y,t0.z,s0.x,s0.y,s0.z];}
+    var g0=BD.gt0;if(tbl){gt.translation=vec(0,0,-7590);gt.scale=vec(6,6,1);}else{gt.translation=vec(g0[0],g0[1],g0[2]);gt.scale=vec(g0[3],g0[4],g0[5]);}}}catch(e){rec(e);}
+  st.board=tbl?'wood, table':'wood, lawn';}}
 var LT={scene:null,nodes:[]};st.lights=0;st.lightMode='';st.headlight=null;
 /* the lighting (public-14): the size heading's data-light, 'auto' unless the page's Lighting menu
    says otherwise.  Auto is the sun and fill on a desktop, and the sun ALONE, with some ambient,
@@ -3528,14 +3571,17 @@ function disc(scene,rings,n,z,side){var P=[],I=[],A=[],i,k,r;
 function discShape(scene,d,mat){var sh=scene.createNode('Shape'),ap=scene.createNode('Appearance');ap.material=mat;sh.appearance=ap;sh.geometry=d.fs;return sh;}
 function platStep(scene,world,gnd,k){
  var w=k.split(' ').filter(Boolean),kind=w[4]||'',tbl=isTable();
- var want=(kind==='ar')?'ar':(tbl?'':(kind==='space'?'stone':(kind==='indoor'?'floor':'')));
- if(PF.scene!==scene){PF.on=null;PF.scene=scene;PF.sw=null;PF.floorCol=null;PF.rgb='';
+ /* public-25: at table-top size too, the platform or the floor stands under the table, moved down
+    to the floor and ten times wider (PF.tf), set only when the size changes */
+ var want=(kind==='ar')?'ar':(kind==='space'?'stone':(kind==='indoor'?'floor':''));
+ if(PF.tf&&PF.tbl!==tbl){PF.tbl=tbl;try{PF.tf.translation=tbl?vec(0,0,-7580+600):vec(0,0,0);PF.tf.scale=tbl?vec(10,10,10):vec(1,1,1);}catch(e){rec(e);}}
+ if(PF.scene!==scene){PF.on=null;PF.scene=scene;PF.sw=null;PF.tf=null;PF.floorCol=null;PF.rgb='';
   try{var sw=scene.createNode('Switch');sw.whichChoice=-1;
    var sm=scene.createNode('Material');sm.diffuseColor=col(0.27,0.27,0.29);sm.specularColor=col(0.12,0.12,0.12);
    sw.children.push(discShape(scene,disc(scene,[[3800,1]],64,-60,40),sm));
    var fd=disc(scene,[[3600,1],[6400,0]],64,-58,0),cc=scene.createNode('ColorRGBA'),fm=scene.createNode('Material');
    fd.fs.color=cc;PF.floorCol={node:cc,alpha:fd.alpha};sw.children.push(discShape(scene,fd,fm));
-   world.children.push(sw);PF.sw=sw;}catch(e){rec(e);}}
+   var ptf=scene.createNode('Transform');ptf.children.push(sw);world.children.push(ptf);PF.tf=ptf;PF.tbl=null;PF.sw=sw;}catch(e){rec(e);}}
  if(want==='floor'&&PF.floorCol){var rgb=w.slice(1,4).join(' ');
   if(rgb!==PF.rgb){PF.rgb=rgb;try{var c=w.slice(1,4).map(Number);
     PF.floorCol.node.color=new X3D.MFColorRGBA(...PF.floorCol.alpha.map(function(al){return new X3D.SFColorRGBA(c[0],c[1],c[2],al);}));}catch(e){rec(e);}}}
@@ -3584,9 +3630,125 @@ function eye(){var g=window.GWL_XITE;if(!g||typeof g.pose!=='function'){return n
  var qx=(q.x!==undefined)?q.x:q[0],qy=(q.y!==undefined)?q.y:q[1],qz=(q.z!==undefined)?q.z:q[2];
  var E={x:qx,y:-qz,z:qy},tb=document.querySelector('.chess-board');
  if(tb&&tb.getAttribute('data-side')==='black'){E.x=-E.x;E.y=-E.y;}
- return E;}
+ return E;}"
+   (cs-ps
+    '(progn
+ ;; public-25: outdoors the board is stone and, at table-top size, stands on a stone park table
+ ;; with a stool at each side; indoors the board stays wood and the table and stools are walnut;
+ ;; in passthrough there is no table (the player sets the board on a real one).  Both take the
+ ;; piece-texture script's atlas nodes (window.chessTex.texture): a square or the border reads
+ ;; its atlas's stone half through a TextureTransform (s across a third of the half, offset per
+ ;; square; t inside the half), carrara light, nero lifted dark, the border nero at 0.55; the
+ ;; furniture is the mesh files' kinds T and S, its (u v) laid like a piece's, a tile a third of
+ ;; its height.  Everything is set when it changes, never per tick.  st.furniture and
+ ;; st.stoneBoard say what stands, for probes.
+ (ps:var *fu* (ps:create scene nil key nil sw nil on nil mesh nil bscene nil bkey nil orig nil))
+ (setf (ps:@ st furniture) "" (ps:@ st stone-board) "")
+ (defun fu-words (attr)
+   (let ((h (ps:chain document (get-element-by-id "chess-3d-size"))))
+     (if h (ps:chain (or (ps:chain h (get-attribute attr)) "") (split " ") (filter -boolean)) (array))))
+ (defun fu-tt (sc ss ts base)
+   (let* ((e (/ 4 2048)) (sp (- 0.5 (* 2 e))) (x (ps:chain sc (create-node "TextureTransform"))))
+     (setf (ps:@ x scale) (ps:new (ps:chain -x3-d (-s-f-vec2f ss sp)))
+           (ps:@ x translation) (ps:new (ps:chain -x3-d (-s-f-vec2f ts (/ (+ base e) sp)))))
+     x))
+ (defun stone-board (sc cont w b outdoor)
+   ;; the wood is the 3D script's own (boardTick, once a scene): kept here to put back indoors
+   (unless (eql (ps:@ *fu* bscene) sc)
+     (let ((o (array)))
+       (dotimes (i 65)
+         (let ((ap (bd-ap (aref (ps:@ cont children) (+ 1 i)) 0)))
+           (ps:chain o (push (if (and ap (ps:@ ap material))
+                                 (ps:create ap ap tex (ps:@ ap texture) tt (ps:@ ap texture-transform)
+                                            d (ps:chain -array (of (ps:@ ap material diffuse-color r)
+                                                                   (ps:@ ap material diffuse-color g)
+                                                                   (ps:@ ap material diffuse-color b))))
+                                 nil)))))
+       (setf (ps:@ *fu* bscene) sc (ps:@ *fu* orig) o (ps:@ *fu* bkey) nil)))
+   (let ((key (if outdoor "stone" "wood")))
+     (unless (eql (ps:@ *fu* bkey) key)
+       (let ((tw (ps:chain window chess-tex (texture sc w))) (tb (ps:chain window chess-tex (texture sc b))))
+         (dotimes (i 65)
+           (let ((o (aref (ps:@ *fu* orig) i)))
+             (when o
+               (let ((ap (ps:@ o ap)))
+                 (if outdoor
+                     (if (eql i 0)
+                         (setf (ps:@ ap texture) tb
+                               (ps:@ ap texture-transform) (fu-tt sc 1 0 0)
+                               (ps:@ ap material diffuse-color) (col 0.55 0.55 0.55))
+                         (let* ((q (- i 1)) (f (rem q 8)) (r (floor (/ q 8))) (light (eql (rem (+ f r) 2) 1)))
+                           (setf (ps:@ ap texture) (if light tw tb)
+                                 (ps:@ ap texture-transform) (fu-tt sc (/ 1 3) (* 3 (/ (rem (* q 37) 101) 101)) 0)
+                                 (ps:@ ap material diffuse-color) (col 1 1 1))))
+                     (setf (ps:@ ap texture) (ps:@ o tex)
+                           (ps:@ ap texture-transform) (ps:@ o tt)
+                           (ps:@ ap material diffuse-color) (col (aref (ps:@ o d) 0) (aref (ps:@ o d) 1) (aref (ps:@ o d) 2)))))))))
+       (setf (ps:@ *fu* bkey) key (ps:@ st stone-board) key))))
+ (defun fu-shape (sc g tex base)
+   (let ((s (ps:chain sc (create-node "Shape"))) (a (ps:chain sc (create-node "Appearance")))
+         (m (ps:chain sc (create-node "Material"))) (ts (ps:chain sc (create-node "IndexedTriangleSet")))
+         (co (ps:chain sc (create-node "Coordinate"))) (no (ps:chain sc (create-node "Normal")))
+         (tc (ps:chain sc (create-node "TextureCoordinate")))
+         (uv (aref g "t")) (um 0) (vm 0) (e (/ 4 2048)) (mf (ps:new (ps:chain -x3-d (-m-f-vec2f)))))
+     (do ((i 0 (+ i 2))) ((>= i (ps:@ uv length)))
+       (setf um (max um (aref uv i)) vm (max vm (aref uv (+ i 1)))))
+     (let* ((sp (- 0.5 (* 2 e))) (tile (/ vm 3)) (ku (/ (/ (max 1 (ps:chain -math (round (/ um tile)))) um) 3)))
+       (do ((i 0 (+ i 2))) ((>= i (ps:@ uv length)))
+         (ps:chain mf (push (ps:new (ps:chain -x3-d (-s-f-vec2f (* (aref uv i) ku)
+                                                              (+ base e (* sp (min 1 (/ (aref uv (+ i 1)) vm)))))))))))
+     (setf (ps:@ co point) (ps:@ g -p) (ps:@ no vector) (ps:@ g -n) (ps:@ tc point) mf
+           (ps:@ ts solid) false (ps:@ ts normal-per-vertex) t (ps:@ ts index) (ps:@ g -i)
+           (ps:@ ts coord) co (ps:@ ts normal) no (ps:@ ts tex-coord) tc
+           (ps:@ m diffuse-color) (col 1 1 1) (ps:@ a material) m (ps:@ a texture) tex
+           (ps:@ s appearance) a (ps:@ s geometry) ts)
+     s))
+ (defun furniture (sc cont w b outdoor want)
+   (let ((tk (and *pmesh* (kind-data *pmesh* "T"))) (sk (and *pmesh* (kind-data *pmesh* "S")))
+         (key (if outdoor "stone" "wood")))
+     (when (and want tk sk (not (and (eql (ps:@ *fu* scene) sc) (eql (ps:@ *fu* key) key) (eql (ps:@ *fu* mesh) *pmesh*))))
+       ;; (re)built for this scene, these meshes and this material
+       (when (and (ps:@ *fu* sw) (eql (ps:@ *fu* scene) sc))
+         (let ((c (ps:@ cont children)))
+           (do ((k (- (ps:@ c length) 1) (- k 1))) ((< k 0))
+             (when (eql (aref c k) (ps:@ *fu* sw)) (ps:chain c (splice k 1))))))
+       (let* ((sw (ps:chain sc (create-node "Switch"))) (g (ps:chain sc (create-node "Group")))
+              (tex (ps:chain window chess-tex (texture sc w))) (base (if outdoor 0 0.5)))
+         ;; outdoors carrara (the White atlas's lower half), indoors walnut (the Black atlas's upper)
+         (unless outdoor (setf tex (ps:chain window chess-tex (texture sc b))))
+         (setf (ps:@ sw which-choice) -1)
+         (ps:chain sw children (push g))
+         (ps:chain g children (push (fu-shape sc (aref (ps:@ tk groups) 0) tex base)))
+         (dolist (y (array -6500 6500))
+           (let ((tf (ps:chain sc (create-node "Transform"))))
+             (setf (ps:@ tf translation) (vec 0 y 0))
+             (ps:chain tf children (push (fu-shape sc (aref (ps:@ sk groups) 0) tex base)))
+             (ps:chain g children (push tf))))
+         (ps:chain cont children (push sw))
+         (setf (ps:@ *fu* sw) sw (ps:@ *fu* scene) sc (ps:@ *fu* key) key (ps:@ *fu* mesh) *pmesh* (ps:@ *fu* on) nil)))
+     (when (and (ps:@ *fu* sw) (eql (ps:@ *fu* scene) sc))
+       (let ((on (and want t)))
+         (unless (eql (ps:@ *fu* on) on)
+           (setf (ps:@ *fu* on) on)
+           (set-sw (ps:@ *fu* sw) on)
+           (setf (ps:@ st furniture) (if on (+ key " table") "")))))))
+ (defun fu-tick ()
+   (when (shown3d)
+     (let* ((v (vp)) (sc (and v (ps:@ v browser) (ps:@ v browser current-scene)))
+            (tx (fu-words "data-tex")) (sky (fu-words "data-sky")))
+       (when (and sc (eql (ps:@ tx length) 3) (ps:@ window chess-tex) (ps:@ window chess-tex texture)
+                  (eql (ps:@ *bd* scene) sc))
+         (let* ((world (ps:chain sc (get-named-node (ps:@ v opts world-def))))
+                (cont (aref (ps:@ (aref (ps:@ world children) 1) children) 0))
+                (outdoor (eql (aref tx 2) "outdoor"))
+                (ar (eql (aref sky 4) "ar")))
+           (when (and cont (>= (ps:@ cont children length) 66))
+             (stone-board sc cont (aref tx 0) (aref tx 1) outdoor)
+             (furniture sc cont (aref tx 0) (aref tx 1) outdoor (and (is-table) (not ar)))))))))
+ (set-interval (lambda () (ps:try (fu-tick) (:catch (e) (rec e)))) 300)))
+   "
 setInterval(tick,300);
-})();")
+})();"))
 
 (defparameter *cs-page-body-js*
   (cs-ps
@@ -3939,6 +4101,8 @@ indoor or outdoor."
                              (setf (ps:@ body chess-tex-mode) (ps:@ s mode)
                                    (ps:@ body chess-tex-scene) sc)
                              (incf (ps:@ tx applied))))))))))))
+         ;; public-25: the stone board and the table-top furniture bind the same texture nodes
+         (setf (ps:@ tx texture) texture)
          (set-interval (lambda ()
                          (ps:try (bind)
                                  (:catch (x) (setf (ps:@ tx err) (+ "" (or (ps:@ x message) x))))))
