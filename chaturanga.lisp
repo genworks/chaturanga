@@ -2774,863 +2774,1992 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
 ;;; sensors only: click a piece, then click a marker.  A move is played by clicking the 2D
 ;;; board's hidden button, exactly as the 2D board does.
 (defparameter *cs-3d-js*
-  ;; public-25: the script's last part is Parenscript (the stone board and the table-top
-  ;; furniture); the rest is still the string until Parenscript stage 2
+  ;; public-26 (Parenscript stage 2): the whole script is Parenscript, in eight sections and the
+  ;; furniture (public-25), compiled into one closure.  Only the closure's opening and closing
+  ;; stay strings: the sections share its names, so they are compiled one by one and the closure
+  ;; is wrapped round them here
   (concatenate
    'string
-   "(function(){
-var SQ=600,KEY='chess3d',VPID=null;
-var st=window.chess3d={proxies:[],selected:null,markers:[],hover:null,drag:null,anim:false,redraws:0,ghost:false,ghostKinds:0,
- lastError:'',earlierError:sessionStorage.getItem('chess-3d-error')||''};
-/* public-15c: the red line shows this page's errors only.  One kept from an earlier page of the same
-   tab (sessionStorage) is shown in the diagnostics as that; on the Quest 3 a public-14 error, kept
-   that way, read as public-15's own */
-function showErr(){var e=document.getElementById('chess-3d-error');if(!e){return;}
- if(st.lastError){e.textContent='Last 3D error: '+st.lastError;e.style.display='';}else{e.textContent='';e.style.display='none';}}
-function rec(x){var m=(x&&x.message)?x.message:String(x),sk=(x&&x.stack)?String(x.stack):'';
- /* X_ITE's own resize handler throws while a redrawn scene replaces the old canvas; the new
-    scene comes up regardless, so that one is not shown to the player (in-house, P4b) */
- if(/limitFramebufferSize/.test(sk)&&/x_ite/.test(sk)){st.xiteResizeErrors=(st.xiteResizeErrors||0)+1;return;}
- st.lastError=m;st.lastStack=sk.slice(0,600);
- /* how often, and when (public-15: on a Quest 2 the frame-rate line kept a second with no frame) */
- st.errors=(st.errors||0)+1;st.errorTimes=st.errorTimes||[];if(st.errorTimes.length<20){st.errorTimes.push(Math.round(performance.now()/100)/10);}
- try{sessionStorage.setItem('chess-3d-error',m);}catch(e){}showErr();}
-window.addEventListener('error',function(ev){rec(ev.error||ev.message);});
-window.addEventListener('unhandledrejection',function(ev){rec(ev.reason);});
-if(window.XRSession&&XRSession.prototype.requestAnimationFrame&&!XRSession.prototype.chess3dWrapped){
- var rafX=XRSession.prototype.requestAnimationFrame;
- XRSession.prototype.requestAnimationFrame=function(cb){var sess=this;
-  return rafX.call(this,function(t,f){try{xrFrame(sess,t,f);return cb(t,f);}catch(e){rec(e);throw e;}});};
- XRSession.prototype.chess3dWrapped=true;}
-/* the reference space the session's last request resolved to; 'local' is tried as 'local-floor' first */
-var RS=null,floor=false;st.floor=false;st.teleports=0;st.aim=null;st.ring=false;
-function rsGot(s,fl){RS=s;floor=fl;st.floor=fl;try{seatTick();}catch(e){rec(e);}return s;}
-if(navigator.xr&&navigator.xr.requestSession&&!navigator.xr.chess3dFloor){
- var rqs=navigator.xr.requestSession;
- navigator.xr.requestSession=function(mode,opts){var o={},k;opts=opts||{};for(k in opts){o[k]=opts[k];}
-  var of=(o.optionalFeatures||[]).slice();if(of.indexOf('local-floor')<0){of.push('local-floor');}o.optionalFeatures=of;
-  return rqs.call(this,mode,o);};
- navigator.xr.chess3dFloor=true;}
-/* fixed foveation on the session's layer (public-14): the Quest browser draws the edges of each
-   eye at lower resolution, its cheapest GPU saving; where the layer has no such field, nothing */
-st.foveation=null;
-if(window.XRWebGLLayer&&!window.XRWebGLLayer.chess3dFov){
- var XL=window.XRWebGLLayer;
- var XW=function(s,gl,o){var l=new XL(s,gl,o);
-  try{if('fixedFoveation' in l){l.fixedFoveation=1;st.foveation=l.fixedFoveation;}else{st.foveation='none';}}catch(e){st.foveation='error';}
-  return l;};
- XW.prototype=XL.prototype;XW.chess3dFov=true;
- try{XW.getNativeFramebufferScaleFactor=XL.getNativeFramebufferScaleFactor;}catch(e){}
- try{window.XRWebGLLayer=XW;}catch(e){}}
-if(window.XRSession&&XRSession.prototype.requestReferenceSpace&&!XRSession.prototype.chess3dRS){
- var rrs=XRSession.prototype.requestReferenceSpace;
- XRSession.prototype.requestReferenceSpace=function(type){var sess=this,args=arguments;
-  if(type==='local'){
-   return rrs.call(sess,'local-floor').then(function(s){return rsGot(s,true);},
-    function(){floor=false;st.floor=false;return rrs.apply(sess,args).then(function(s){return rsGot(s,false);});});}
-  return rrs.apply(this,arguments).then(function(s){return rsGot(s,floor);});};
- XRSession.prototype.chess3dRS=true;}
-if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',showErr);}else{showErr();}
-/* headset frame rate: whole seconds counted while a session stands, its first two skipped */
-var FPS=null,wasXR=false;st.fps=null;
-function showFps(m){var e=document.getElementById('chess-3d-fps');if(!e){return;}
- if(m){e.textContent=m;e.style.display='';}else{e.textContent='';e.style.display='none';}}
-function showFpsSaved(){var m='';try{m=sessionStorage.getItem('chess-3d-fps')||'';}catch(e){}showFps(m);}
-if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',showFpsSaved);}else{showFpsSaved();}
-function fpsCount(sess,t){
- if(!FPS||FPS.sess!==sess){FPS={sess:sess,t0:t,sec:null,n:0,counts:[]};}
- var u=t-FPS.t0-2000;if(u<0){return;}var s=Math.floor(u/1000);
- if(FPS.sec===null){FPS.sec=s;FPS.n=0;}
- if(s!==FPS.sec){FPS.counts.push(FPS.n);for(var k=FPS.sec+1;k<s;k++){FPS.counts.push(0);}FPS.sec=s;FPS.n=0;}
- FPS.n++;}
-function fpsEnd(){var F=FPS;FPS=null;if(!F||F.counts.length<3){return;}
- var c=F.counts,sum=0,w=Infinity;c.forEach(function(x){sum+=x;if(x<w){w=x;}});
- var A=Math.round(sum/c.length),W=Math.round(w);
- st.fps={avg:A,worst:W,secs:c.length};
- var m='Headset frame rate: average '+A+', worst second '+W+', over '+c.length+' s ('+(isTable()?'table-top':'park')+')';
- try{sessionStorage.setItem('chess-3d-fps',m);}catch(e){}showFps(m);}
-function fpsTick(){var on=xrOn();if(wasXR&&!on){fpsEnd();}wasXR=on;}
-function xrOn(){var g=window.GWL_XITE;return !!(g&&g.active);}
-/* per scene: the piece entries {n,k,c,out,ts,ps}, the Switch-held UI, the press in hand */
-var entries=[],UI=null,press=null,dragged=false,pendingGone=[],VS=null;
-var PM=null,PS=null,PD=null,PW=null,PCont=null,kept=[],animJob=null,asked=false,lastPly=null;
-st.animMs=0;
-function chOf(e){return e?(e.c==='w'?e.k:e.k.toLowerCase()):'.';}
-st.pieces=function(){var s='';for(var i=0;i<64;i++){s+=chOf(PM&&PM[i]);}return s;};
-function wanted(){var o=[],i;for(i=0;i<64;i++){o.push('.');}
- document.querySelectorAll('.chess-board td[data-sq]').forEach(function(td){
-  var i=parseInt(td.getAttribute('data-sq'),10),k=td.getAttribute('data-k')||'',c=td.getAttribute('data-c')||'';
-  if(i>=0&&i<64&&k&&c){o[i]=(c==='w')?k.toUpperCase():k.toLowerCase();}});return o.join('');}
-function info(){var o={};document.querySelectorAll('.chess-board td[data-sq]').forEach(function(td){
- var i=parseInt(td.getAttribute('data-sq'),10);var d=td.getAttribute('data-dests');
- o[i]={dests:d?d.split(' ').filter(Boolean).map(Number):[],piece:!!td.getAttribute('data-p')};});return o;}
-function sqX(i){return ((i%8)-3.5)*SQ;}
-function sqY(i){return (Math.floor(i/8)-3.5)*SQ;}
-function sqAt(x,y){var f=Math.floor(x/SQ+4),r=Math.floor(y/SQ+4);return (f>=0&&f<8&&r>=0&&r<8)?r*8+f:null;}
-function vec(x,y,z){return new X3D.SFVec3f(x,y,z);}
-function col(r,g,b){return new X3D.SFColor(r,g,b);}
-function place(e,i){e.n.translation=vec(sqX(i),sqY(i),0);}
-function setSw(s,on){var w=on?0:-1;if(s.whichChoice!==w){s.whichChoice=w;}}
-function unhook(e){try{var c=PCont.children;for(var j=c.length-1;j>=0;j--){if(c[j]===e.n){c.splice(j,1);break;}}}
- catch(x){rec(x);}e.out=true;}
-function takeOut(e){unhook(e);kept.push(e);}
-function finish(){if(!animJob){return;}var a=animJob;animJob=null;st.anim=false;
- a.moves.forEach(function(m){place(m.e,m.to);});
- a.gone.forEach(function(e){if(press){pendingGone.push(e);}else{takeOut(e);}});}
-function animate(moves,gone,ms){var job={moves:moves,gone:gone},t0=null;animJob=job;st.anim=true;st.animMs=ms;
- function step(ts){if(animJob!==job){return;}if(t0===null){t0=ts;}var u=Math.min(1,(ts-t0)/ms);
-  moves.forEach(function(m){var fx=sqX(m.from),fy=sqY(m.from),tx=sqX(m.to),ty=sqY(m.to);
-   m.e.n.translation=vec(fx+(tx-fx)*u,fy+(ty-fy)*u,(m.e.k==='N')?600*Math.sin(Math.PI*u):0);});
-  if(u<1){requestAnimationFrame(step);}else{finish();}}
- requestAnimationFrame(step);
- setTimeout(function(){if(animJob===job){finish();}},ms+300);}
-function reconcile(w,mayAnim){finish();
- var movers=[],needs=[],moves=[],i;
- for(i=0;i<64;i++){var e=PM[i];if(e&&chOf(e)===w[i]){continue;}
-  if(e){movers.push({e:e,from:i});PM[i]=null;}
-  if(w[i]!=='.'){needs.push(i);}}
- needs=needs.filter(function(t){var best=-1,bd=1e9;
-  for(var j=0;j<movers.length;j++){if(chOf(movers[j].e)===w[t]){var f=movers[j].from;
-   var d=Math.abs(f%8-t%8)+Math.abs(Math.floor(f/8)-Math.floor(t/8));if(d<bd){bd=d;best=j;}}}
-  if(best<0){return true;}var m=movers.splice(best,1)[0];PM[t]=m.e;moves.push({e:m.e,from:m.from,to:t});return false;});
- var gone=movers.map(function(m){return m.e;});
- var anim=mayAnim&&moves.length>=1&&moves.length<=2&&
-  !(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
- if(!anim){moves.forEach(function(m){place(m.e,m.to);});gone.forEach(takeOut);}
- /* a piece wanted and not moved there: one kept from earlier (taken, or undone), else a new one */
- needs=needs.filter(function(t){var e=null;
-  for(var j=0;j<kept.length;j++){if(chOf(kept[j])===w[t]){e=kept.splice(j,1)[0];break;}}
-  if(!e){var q=w[t],K=q.toUpperCase();e=build(PS,K,(q===K)?'w':'b');}if(!e){return true;}
-  place(e,t);try{PCont.children.push(e.n);}catch(x){rec(x);}e.out=false;PM[t]=e;return false;});
- if(anim){var tbp=document.querySelector('table.chess-board'),
-  own=!!tbp&&parseInt(tbp.getAttribute('data-ply'),10)===window.chessOwnPly;animate(moves,gone,own?400:1500);}
- st.unbuilt=needs.length;}
-/* public-18: the page builds the pieces.  The size heading's data-pieces holds the addresses of
-   the fine and the coarse meshes (cs-piece-json: per kind, its groups' points, normals and
-   triangles, White's way, at park size), data-detail which one; fetched once 3D is shown, then
-   every piece is made here, with nodes of its own (X_ITE's pointer sensors do not answer for a
-   USE of another piece's geometry), Black's turned half a turn.  The pool keeps taken and undone
-   pieces, so nothing asks the server for the scene again */
-var MESH={},PMESH=null;st.meshes='';st.built=0;st.unbuilt=0;
-function pieceSrc(){var h=document.getElementById('chess-3d-size');if(!h){return null;}
- var a=(h.getAttribute('data-pieces')||'').split(' ').filter(Boolean);if(a.length!==2){return null;}
- var d=(h.getAttribute('data-detail')==='coarse')?1:0;return {detail:d?'coarse':'fine',url:a[d]};}
-function meshes(src){var M=MESH[src.url];if(M&&M.j){return M;}
- if(M&&(M.asking||Date.now()-M.failed<10000)){return null;}
- M=MESH[src.url]={asking:true,failed:0,j:null,kinds:{}};st.meshes='asked '+src.detail;
- fetch(src.url,{credentials:'same-origin'}).then(function(r){if(!r.ok){throw new Error('3D pieces: '+r.status+' for '+src.detail);}return r.json();})
-  .then(function(j){M.j=j;M.asking=false;st.meshes='loaded '+src.detail;setTimeout(tick,0);},
-   function(e){M.asking=false;M.failed=Date.now();st.meshes='failed '+src.detail;rec(e);});
- return null;}
-function kindData(M,k){if(M.kinds[k]){return M.kinds[k];}var s=M.j&&M.j.kinds&&M.j.kinds[k];if(!s){return null;}
- function v3(a,f){var o=new X3D.MFVec3f();for(var i=0;i+2<a.length;i+=3){o.push(new X3D.SFVec3f(a[i]*f,a[i+1]*f,a[i+2]*f));}return o;}
- function ix(a){var o=new X3D.MFInt32();for(var i=0;i<a.length;i++){o.push(a[i]);}return o;}
- /* t: each vertex's (u v), kept for the pieces' textures; no Shape is textured yet, so no
-    TextureCoordinate is made (the Quest's texture guard is proved when textures arrive) */
- function mesh(g,sh){return {name:g.name,pivot:g.pivot||[0,0,0],shade:sh,P:v3(g.p,1),N:v3(g.n,0.01),I:ix(g.i),t:g.t||null};}
- var K={groups:s.groups.map(function(g){return mesh(g,1);}),shaded:(s.shaded||[]).map(function(g){return mesh(g,g.shade);})};
- M.kinds[k]=K;return K;}
-function build(scene,k,c){var M=PMESH;if(!M||!scene){return null;}var K=kindData(M,k);if(!K){return null;}
- var rgb=(M.j.colors&&M.j.colors[c])||[0.7,0.7,0.7];
- function shp(g){var s=scene.createNode('Shape'),a=scene.createNode('Appearance'),m=scene.createNode('Material'),
-   t=scene.createNode('IndexedTriangleSet'),co=scene.createNode('Coordinate'),no=scene.createNode('Normal');
-  m.diffuseColor=col(rgb[0]*g.shade,rgb[1]*g.shade,rgb[2]*g.shade);a.material=m;
-  co.point=g.P;no.vector=g.N;t.solid=false;t.normalPerVertex=true;t.index=g.I;t.coord=co;t.normal=no;
-  s.appearance=a;s.geometry=t;return s;}
- var n=scene.createNode('Transform');if(c==='b'){n.rotation=new X3D.SFRotation(0,0,1,Math.PI);}
- K.groups.forEach(function(g,i){if(i===0){n.children.push(shp(g));return;}
-  /* a movable part, in a Transform at its pivot, named by a MetadataString */
-  var t=scene.createNode('Transform'),md=scene.createNode('MetadataString');t.translation=vec(g.pivot[0],g.pivot[1],g.pivot[2]);
-  md.name='part';md.value=new X3D.MFString(String(g.name));t.metadata=md;t.children.push(shp(g));n.children.push(t);});
- K.shaded.forEach(function(g){n.children.push(shp(g));});
- var e={n:n,k:k,c:c,out:true,ts:scene.createNode('TouchSensor'),ps:scene.createNode('PlaneSensor'),en:false,pen:false};
- try{e.ps.autoOffset=false;}catch(x){}
- e.ts.enabled=false;e.ps.enabled=false;n.children.push(e.ts);n.children.push(e.ps);
- wire(e,cb,hov);entries.push(e);st.built++;return e;}
-function cb(node,field,fn){node.addFieldCallback(KEY,field,fn);}
-function hov(ts,kind,f){cb(ts,'isOver',function(o){var q=f();
- if(o){st.hover={kind:kind,sq:q};}else if(st.hover&&st.hover.kind===kind&&st.hover.sq===q){st.hover=null;}});}
-function nobody(){PM=[];for(var i=0;i<64;i++){PM.push(null);}}
-/* for probes: the piece node on square i, and its Shapes' (u v) lists in the order built */
-st.node=function(i){var e=PM&&PM[i];return e?e.n:null;};
-st.uvOf=function(i){var e=PM&&PM[i];if(!e||!PMESH){return null;}var K=kindData(PMESH,e.k);
- return K?K.groups.map(function(g){return g.t;}).concat(K.shaded.map(function(g){return g.t;})):null;};
-/* public-24, for the pieces' textures: the piece's side ('w' or 'b'), and each Shape's shade in the
-   same order (1 for a group, a cut's own shade), from the build itself, not from a material the check
-   cue may have tinted */
-st.sideOf=function(i){var e=PM&&PM[i];return e?e.c:null;};
-st.shadeOf=function(i){var e=PM&&PM[i];if(!e||!PMESH){return null;}var K=kindData(PMESH,e.k);
- return K?K.groups.map(function(){return 1;}).concat(K.shaded.map(function(g){return g.shade||1;})):null;};
-function go(f,t){var bs=document.querySelectorAll('.chess-moves button');var b=null;
- for(var i=0;i<bs.length;i++){if(bs[i].getAttribute('data-mv')===f+'-'+t){b=bs[i];break;}}
- if(!b){return false;}
- document.querySelectorAll('.chess-board td[data-dests]').forEach(function(td){td.removeAttribute('data-dests');});
- st.selected=null;st.hover=null;refresh();
- var tb=document.querySelector('table.chess-board');
- window.chessOwnPly=(tb?parseInt(tb.getAttribute('data-ply'),10):NaN)+1;b.click();setTimeout(tick,0);return true;}
-function select(i){st.selected=i;refresh();}
-function dragAt(x,y){var p=press;p.moved=true;dragged=true;var over=sqAt(x,y);p.last=over;
- st.drag={from:p.from,over:over};
- UI.ghost.tf.translation=vec(x,y,150);var gi=UI.ghost.idx[chOf(p.e)];
- if(gi!==undefined){if(UI.ghost.sw.whichChoice!==gi){UI.ghost.sw.whichChoice=gi;}st.ghost=true;}
- if(over===null){setSw(UI.lit.sw,false);return;}
- var inf=info(),ok=over!==p.from&&!!inf[p.from]&&inf[p.from].dests.indexOf(over)>=0;
- var c=ok?col(0.2,1,0.2):col(1,0.15,0.1);UI.lit.mat.diffuseColor=c;UI.lit.mat.emissiveColor=c;
- UI.lit.tf.translation=vec(sqX(over),sqY(over),28);setSw(UI.lit.sw,true);}
-function endDrag(){if(UI){if(UI.ghost.sw.whichChoice!==-1){UI.ghost.sw.whichChoice=-1;}setSw(UI.lit.sw,false);}st.ghost=false;st.drag=null;}
-function wire(e,cb,hov){
- function sqOf(){return (PM&&!e.out)?PM.indexOf(e):-1;}
- hov(e.ts,'piece',sqOf);
- cb(e.ps,'isActive',function(a){
-  if(a){var i=sqOf();if(i<0){return;}press={e:e,from:i,x:sqX(i),y:sqY(i),moved:false,t0:null,last:null};dragged=false;return;}
-  var p=press;press=null;endDrag();
-  pendingGone.forEach(takeOut);pendingGone=[];
-  if(p&&p.moved){setTimeout(function(){dragged=false;},100);
-   var inf=info(),d=p.last;
-   if(d!==null&&d!==p.from&&inf[p.from]&&inf[p.from].dests.indexOf(d)>=0){go(p.from,d);}}});
- cb(e.ps,'trackPoint_changed',function(t){
-  if(!press||press.e!==e){return;}var E=eye();if(!E){return;}
-  if(!press.moved){if(!press.t0){press.t0={x:t.x,y:t.y};return;}
-   var mx=t.x-press.t0.x,my=t.y-press.t0.y;if(mx*mx+my*my<=100*100){return;}}
-  var px=press.x+t.x,py=press.y+t.y,pz=t.z;if(E.z-pz<=1e-6){return;}
-  var s=E.z/(E.z-pz);dragAt(E.x+(px-E.x)*s,E.y+(py-E.y)*s);});
- cb(e.ps,'translation_changed',function(p){
-  if(!press||press.e!==e||eye()){return;}
-  if(!press.moved&&p.x*p.x+p.y*p.y<=100*100){return;}
-  dragAt(press.x+p.x,press.y+p.y);});
- cb(e.ts,'touchTime',function(){if(dragged){return;}var i=sqOf();
-  if(i>=0){var inf=info();if(inf[i]&&inf[i].dests.length){select(i);}}});}
-function setup(scene,cont){
- function mk(n){return scene.createNode(n);}
- function tf(x,y,z){var t=mk('Transform');t.translation=vec(x,y,z);return t;}
- function shape(w,l,h,rgb,tr){var s=mk('Shape'),a=mk('Appearance'),m=mk('Material'),b=mk('Box');
-  m.diffuseColor=col(rgb[0],rgb[1],rgb[2]);m.emissiveColor=col(rgb[0],rgb[1],rgb[2]);m.transparency=tr;
-  a.material=m;b.size=vec(w,l,h);s.appearance=a;s.geometry=b;return s;}
- function sw(child){var s=mk('Switch');s.whichChoice=-1;s.children.push(child);cont.children.push(s);return s;}
- UI={markers:[],pads:[]};
- /* headset: the teleport marker and the comfort ring, root Transforms in the scene's own frame (metres) */
- try{var at=mk('Transform'),asw=mk('Switch'),as=mk('Shape'),aa=mk('Appearance'),am=mk('Material'),ab=mk('Box');
-  asw.whichChoice=-1;am.diffuseColor=col(0.55,0.8,1);am.emissiveColor=col(0.3,0.5,0.7);
-  aa.material=am;ab.size=vec(0.5,0.02,0.5);as.appearance=aa;as.geometry=ab;
-  asw.children.push(as);at.children.push(asw);scene.rootNodes.push(at);UI.aim={sw:asw,tf:at};}catch(x){rec(x);}
- try{var rt=mk('Transform'),rsw=mk('Switch'),rsh=mk('Shape'),ra=mk('Appearance'),rm=mk('Material'),
-   rf=mk('IndexedFaceSet'),rc=mk('Coordinate'),RP=new X3D.MFVec3f(),RI=new X3D.MFInt32(),RN=24,q;
-  rsw.whichChoice=-1;rm.diffuseColor=col(0,0,0);ra.material=rm;
-  for(q=0;q<RN;q++){var an=2*Math.PI*q/RN,ca=Math.cos(an),sa=Math.sin(an);
-   RP.push(vec(0.45*ca,0.45*sa,-0.5));RP.push(vec(2*ca,2*sa,-0.5));}
-  for(q=0;q<RN;q++){var q1=(q+1)%RN;[2*q,2*q+1,2*q1+1,2*q1,-1].forEach(function(n){RI.push(n);});}
-  rc.point=RP;rf.coord=rc;rf.coordIndex=RI;rf.solid=false;rsh.appearance=ra;rsh.geometry=rf;
-  rsw.children.push(rsh);rt.children.push(rsw);scene.rootNodes.push(rt);UI.ring={sw:rsw,tf:rt};}catch(x){rec(x);}
- /* public-22: the in-world sky panel, a root Transform in metres like the ring.  Its tiles come from
-    the page's own menu tiles (keys in the sprite's order, the sprite's address): one quad a sky, its
-    texture coordinates the sky's slice of the strip, each with its own TouchSensor; a blue frame
-    behind the chosen one; a Loading line above.  The passthrough choice is not on it */
- try{var keys=[],src='';
-  document.querySelectorAll('.chess-tiles button[data-pick-value]').forEach(function(b){var bg=b.style.backgroundImage||'';
-   if(bg.indexOf('url(')>=0){keys.push(b.getAttribute('data-pick-value'));if(!src){var mm=bg.match(/url[(]['\"]?([^'\")]+)/);if(mm){src=mm[1];}}}});
-  var pt=mk('Transform'),psw=mk('Switch'),pg=mk('Transform'),tex=mk('ImageTexture'),N=keys.length,COLS=4,TW=0.16,TH=0.1,G=0.02;
-  psw.whichChoice=-1;tex.url=new X3D.MFString(src);tex.repeatS=false;tex.repeatT=false;
-  var rows=Math.ceil(N/COLS),W=COLS*TW+(COLS-1)*G,H=rows*TH+(rows-1)*G,tiles=[];
-  var frame=tf(0,0,-0.004),fs=mk('Shape'),fa=mk('Appearance'),fm=mk('Material'),fb=mk('Box');
-  fm.diffuseColor=col(0.15,0.39,0.92);fm.emissiveColor=col(0.15,0.39,0.92);fa.material=fm;fb.size=vec(TW+0.016,TH+0.016,0.002);fs.appearance=fa;fs.geometry=fb;frame.children.push(fs);pg.children.push(frame);
-  var back=tf(0,0,-0.008),bs=mk('Shape'),ba=mk('Appearance'),bm=mk('Material'),bb=mk('Box');
-  bm.diffuseColor=col(0.07,0.09,0.12);bm.emissiveColor=col(0.07,0.09,0.12);bm.transparency=0.15;ba.material=bm;bb.size=vec(W+0.06,H+0.1,0.004);bs.appearance=ba;bs.geometry=bb;back.children.push(bs);pg.children.push(back);
-  keys.forEach(function(k,i){var c=i%COLS,r=Math.floor(i/COLS),x=-W/2+TW/2+c*(TW+G),y=H/2-TH/2-r*(TH+G);
-   var t=tf(x,y,0),sh=mk('Shape'),ap=mk('Appearance'),um=mk('UnlitMaterial'),fs2=mk('IndexedFaceSet'),co=mk('Coordinate'),tc=mk('TextureCoordinate'),ts=mk('TouchSensor');
-   co.point=new X3D.MFVec3f(vec(-TW/2,-TH/2,0),vec(TW/2,-TH/2,0),vec(TW/2,TH/2,0),vec(-TW/2,TH/2,0));
-   tc.point=new X3D.MFVec2f(new X3D.SFVec2f(i/N,0),new X3D.SFVec2f((i+1)/N,0),new X3D.SFVec2f((i+1)/N,1),new X3D.SFVec2f(i/N,1));
-   fs2.coord=co;fs2.texCoord=tc;fs2.coordIndex=new X3D.MFInt32(0,1,2,3,-1);fs2.solid=false;um.emissiveColor=col(1,1,1);
-   ap.material=um;ap.texture=tex;sh.appearance=ap;sh.geometry=fs2;t.children.push(sh);t.children.push(ts);pg.children.push(t);
-   cb(ts,'touchTime',function(){panelPick(k);});tiles.push({key:k,x:x,y:y});});
-  /* public-22b: the Loading line is made later (panelCue): X_ITE knows Text and FontStyle only once
-     its Text component has loaded, and a scene built before that threw here, losing the panel */
-  var cue=tf(0,H/2+0.05,0);pg.children.push(cue);
-  psw.children.push(pg);pt.children.push(psw);scene.rootNodes.push(pt);
-  UI.panel={sw:psw,tf:pt,tiles:tiles,frame:frame,cue:null,cueTf:cue,scene:scene,on:false,waiting:null};st.panelTiles=N;}catch(x){rec(x);}
- for(var d=0;d<64;d++){(function(d){
-  var pt=tf(sqX(d),sqY(d),3),pts=mk('TouchSensor'),pb=mk('Shape'),pa=mk('Appearance'),pm=mk('Material'),bx=mk('Box');
-  pm.transparency=1;pa.material=pm;bx.size=vec(590,590,6);pb.appearance=pa;pb.geometry=bx;pts.enabled=false;
-  pt.children.push(pts);pt.children.push(pb);var psw=sw(pt);
-  cb(pts,'touchTime',function(){if(dragged){return;}
-   if(st.selected!==null&&st.markers.indexOf(d)>=0){go(st.selected,d);}
-   else{var inf=info();if(inf[d]&&inf[d].dests.length){select(d);}}});
-  hov(pts,'square',function(){return d;});
-  UI.pads.push({ts:pts,sw:psw,on:false});
-  var t=tf(sqX(d),sqY(d),0),ts=mk('TouchSensor');
-  var low=tf(0,0,15);low.children.push(shape(480,480,20,[0.1,0.8,0.2],0));
-  var post=tf(0,0,750);post.children.push(shape(60,60,1500,[0.1,0.8,0.2],0.4));
-  t.children.push(ts);t.children.push(low);t.children.push(post);
-  cb(ts,'touchTime',function(){if(st.selected!==null&&st.markers.indexOf(d)>=0){go(st.selected,d);}});
-  hov(ts,'marker',function(){return d;});
-  UI.markers.push({sw:sw(t),on:false});})(d);}
- var y=tf(0,0,12);y.children.push(shape(560,560,20,[1,0.9,0.1],0));UI.yellow={sw:sw(y),tf:y,at:null};
- var ls=shape(580,580,12,[0.2,1,0.2],0.15),l=tf(0,0,28);l.children.push(ls);
- UI.lit={sw:sw(l),tf:l,mat:ls.appearance.material};
- var g=tf(0,0,150),gs=mk('Switch');gs.whichChoice=-1;g.children.push(gs);cont.children.push(g);
- UI.ghost={sw:gs,tf:g,idx:{},n:0};st.ghostKinds=0;
- /* the table-top handle along the viewer's near edge, shown only in a table-top session */
- var tb0=document.querySelector('.chess-board'),side=(tb0&&tb0.getAttribute('data-side')==='black')?-1:1;
- var ht=tf(0,side*-2850,75),hts=mk('TouchSensor'),hs=shape(4800,300,150,[0.45,0.45,0.45],0);
- hts.enabled=false;ht.children.push(hts);ht.children.push(hs);
- UI.handle={sw:sw(ht),ts:hts,mat:hs.appearance.material,on:false};
- cb(hts,'isOver',function(o){var c=o?0.8:0.45;UI.handle.mat.diffuseColor=col(c,c,c);UI.handle.mat.emissiveColor=col(c,c,c);
-  if(o){st.hover={kind:'handle',sq:null};}else if(st.hover&&st.hover.kind==='handle'){st.hover=null;}});
- cb(hts,'isActive',function(a){
-  if(a){held={last:null};st.handle=true;return;}
-  held=null;st.handle=false;
-  try{var v=vp(),w=v.browser.currentScene.getNamedNode(v.opts.worldDef).translation;v.opts.xrTranslation=[w.x,w.y,w.z];}
-  catch(x){rec(x);}});}
-/* a translucent copy of a piece node: Transforms and Groups become Transforms, Shapes share
-   their geometry with a new half-transparent Material; sensors and anything else are skipped */
-function copyNode(scene,n,root){var t='';try{t=n.getNodeTypeName();}catch(x){return null;}
- if(t==='Transform'||t==='Group'){var o=scene.createNode('Transform');
-  if(t==='Transform'){var a=n.translation,r=n.rotation,s=n.scale,c=n.center;
-   if(!root){o.translation=vec(a.x,a.y,a.z);}
-   o.rotation=new X3D.SFRotation(r.x,r.y,r.z,r.angle);o.scale=vec(s.x,s.y,s.z);o.center=vec(c.x,c.y,c.z);}
-  var ch=n.children;for(var i=0;i<ch.length;i++){var k=copyNode(scene,ch[i],false);if(k){o.children.push(k);}}
-  return o;}
- if(t==='Shape'){var sh=scene.createNode('Shape'),ap=scene.createNode('Appearance'),m=scene.createNode('Material');
-  var dc=null;try{dc=n.appearance.material.diffuseColor;}catch(x){}
-  if(dc){m.diffuseColor=col(dc.r,dc.g,dc.b);}m.transparency=0.5;
-  ap.material=m;sh.appearance=ap;sh.geometry=n.geometry;return sh;}
- return null;}
-function ghosts(scene){if(!UI||press){return;}var G=UI.ghost;
- entries.forEach(function(e){if(!e.k){return;}var k=chOf(e);if(G.idx[k]!==undefined){return;}
-  var o=copyNode(scene,e.n,true);if(!o){return;}G.idx[k]=G.n++;G.sw.children.push(o);});
- st.ghostKinds=G.n;}
-function refresh(){if(!UI||!PM){return;}
- var inf=info(),act=xrOn(),prox=[],mks=[],d;
- var tt=act&&isTable();
- if(UI.handle.on!==tt){setSw(UI.handle.sw,tt);UI.handle.ts.enabled=tt;UI.handle.on=tt;}
- if(!tt&&held){held=null;st.handle=false;}
- if(st.selected!==null&&!(inf[st.selected]&&inf[st.selected].dests.length)){st.selected=null;}
- entries.forEach(function(e){var i=e.out?-1:PM.indexOf(e);
-  var on=i>=0&&!!inf[i]&&inf[i].dests.length>0,pon=on&&!act;
-  if(e.en!==on){e.ts.enabled=on;e.en=on;}
-  if(e.pen!==pon&&!(press&&press.e===e)){e.ps.enabled=pon;e.pen=pon;}
-  if(on){prox.push(i);}});
- st.proxies=prox.sort(function(a,b){return a-b;});
- var ds=(st.selected!==null)?inf[st.selected].dests:[];
- for(d=0;d<64;d++){var on=ds.indexOf(d)>=0;
-  if(UI.markers[d].on!==on){setSw(UI.markers[d].sw,on);UI.markers[d].on=on;}if(on){mks.push(d);}}
- st.markers=mks;
- var pads=[];
- for(d=0;d<64;d++){var po=(!!inf[d]&&inf[d].dests.length>0)||mks.indexOf(d)>=0;
-  if(UI.pads[d].on!==po){setSw(UI.pads[d].sw,po);UI.pads[d].ts.enabled=po;UI.pads[d].on=po;}if(po){pads.push(d);}}
- st.pads=pads;
- if(st.hover&&st.hover.kind==='square'&&pads.indexOf(st.hover.sq)<0){st.hover=null;}
- if(st.hover&&st.hover.kind==='marker'&&mks.indexOf(st.hover.sq)<0){st.hover=null;}
- var s=st.selected;
- if(s!==null){if(UI.yellow.at!==s){UI.yellow.tf.translation=vec(sqX(s),sqY(s),12);UI.yellow.at=s;}setSw(UI.yellow.sw,true);}
- else{setSw(UI.yellow.sw,false);}}
-function viewpoint(scene,v){
- try{var g=window.GWL_XITE;
-  if(v.opts&&v.opts.viewAll===true&&g&&!g.active){
-   var vpt=scene.createNode('Viewpoint');
-   vpt.position=vec(0,4500,5400);vpt.orientation=new X3D.SFRotation(1,0,0,-0.6947);
-   vpt.centerOfRotation=vec(0,0,0);vpt.description='Your side';
-   scene.rootNodes.push(vpt);vpt.set_bind=true;}}
- catch(e){console.warn('chess3d viewpoint',e);}}
-function pieceTick(){
- if(press){return;}
- var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- if(scene!==VS){VS=scene;viewpoint(scene,v);}
- var wd=v.opts&&v.opts.worldDef;if(!wd){return;}
- var world=null;try{world=scene.getNamedNode(wd);}catch(e){}if(!world){return;}
- var tb=document.querySelector('table.chess-board');if(!tb){return;}
- /* nothing fetched or built until the 3D board is shown; no pieces for a watcher past the cap */
- if(!shown3d()){return;}var src=pieceSrc();if(!src){return;}var M=meshes(src);if(!M){return;}
- var w=wanted(),ply=tb.getAttribute('data-ply');
- if(scene!==PS){
-  /* a new scene: the board's 66 boxes (the lawn, the border, the squares), then the pieces made here */
-  var cont=null;try{cont=world.children[1].children[0];}catch(e){}if(!cont||cont.children.length<66){return;}
-  animJob=null;st.anim=false;dragged=false;endDrag();
-  PCont=cont;entries=[];kept=[];pendingGone=[];nobody();PMESH=M;setup(scene,cont);PS=scene;st.detail=src.detail;
-  reconcile(w,false);ghosts(scene);PW=w;lastPly=ply;refresh();return;}
- if(M!==PMESH){
-  /* the detail menu changed: every piece made again from the other meshes, the ghosts too */
-  finish();entries.forEach(function(e){if(!e.out){unhook(e);}});
-  try{var G=UI.ghost;G.sw.whichChoice=-1;G.sw.children.splice(0,G.sw.children.length);G.idx={};G.n=0;}catch(x){rec(x);}
-  entries=[];kept=[];pendingGone=[];nobody();PMESH=M;st.detail=src.detail;
-  reconcile(w,false);ghosts(scene);PW=w;lastPly=ply;refresh();return;}
- if(w!==PW){
-  var ok=(st.pieces()===PW)&&lastPly!==null&&ply!==null&&parseInt(ply,10)===parseInt(lastPly,10)+1;
-  reconcile(w,ok);ghosts(scene);PW=w;refresh();}
- lastPly=ply;}
-/* the console's warnings and errors, the last 12 (X_ITE reports a shader it could not build there),
-   and the 3D diagnostics readout under the pane, filled only while it is open (public-14) */
-st.log=[];
-(function(){var keep=function(kind){var f=console[kind];if(!f||f.chess3d){return;}
-  var g=function(){try{var s=[].map.call(arguments,function(a){return (a&&a.message)?a.message:String(a);}).join(' ');
-    if(s.indexOf('does not match component')<0){st.log.push(kind+': '+s.slice(0,240));if(st.log.length>12){st.log.shift();}}}catch(e){}
-   return f.apply(console,arguments);};g.chess3d=true;console[kind]=g;};keep('warn');keep('error');})();
-function diagTick(){var d=document.getElementById('chess-3d-diag');if(!d||!d.open){return;}
- var o=document.getElementById('chess-3d-diag-out');if(!o){return;}
- var v=vp(),b=v&&v.browser,gl=null,ren='?',ver='?',sh='?',xv='?';
- try{gl=b&&b.getContext?b.getContext():null;}catch(e){}
- try{if(gl){ver=gl.getParameter(gl.VERSION);var x=gl.getExtension('WEBGL_debug_renderer_info');ren=x?gl.getParameter(x.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);}}catch(e){}
- try{sh=b.getBrowserOption('Shading');}catch(e){}
- try{xv=(window.X3D&&(X3D.VERSION||(X3D.getBrowser&&X3D.getBrowser().version)))||'?';}catch(e){}
- var ua=(navigator.userAgent||'').match(/OculusBrowser[/][0-9.]+|Edg[/][0-9.]+|Chrome[/][0-9.]+|Firefox[/][0-9.]+|Version[/][0-9.]+ Safari/);
- var lines=['device: '+(ua?ua[0]:'?')+(/Quest/.test(navigator.userAgent||'')?' (Quest)':''),
-  'WebGL: '+ver+' on '+ren,'X_ITE: '+xv+', shading '+sh,
-  'lighting: '+st.lightMode+', '+st.lightsOn+' of '+st.lights+' lights on, headlight '+(st.headlight?'on':'off')+', texture guard '+st.texGenGuard+' ('+st.texGenSkips+' skipped)',
-  'sky: '+(st.sky?st.sky.split('/').pop():'none')+', Backgrounds turned off '+(st.skyBackgroundsOff||0)+', foveation '+st.foveation,
-  'last 3D error on this page: '+(st.lastError||'none')+(st.errors?' ('+st.errors+' times, at '+(st.errorTimes||[]).slice(0,6).join(', ')+' s after load)':''),
-  'its stack: '+(st.lastStack?st.lastStack.split(String.fromCharCode(10)).slice(0,8).join(' / '):'none'),
-  'an earlier page of this tab kept: '+(st.earlierError||'nothing'),
-  'console ('+st.log.length+'):'].concat(st.log.length?st.log:['(nothing)']);
- var t=lines.join(String.fromCharCode(10));if(o.textContent!==t){o.textContent=t;}}
-function navTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- var nd=v.opts&&v.opts.navDef;if(!nd){return;}
- var ni=null;try{ni=scene.getNamedNode(nd);}catch(e){}if(!ni){return;}
- var want=xrOn()?[0.25,1.6,0.75]:[250,1600,750],cur=ni.avatarSize,same=!!cur&&cur.length===3;
- if(same){for(var i=0;i<3;i++){if(Math.abs(cur[i]-want[i])>1e-6){same=false;break;}}}
- if(!same){ni.avatarSize=new X3D.MFFloat(want[0],want[1],want[2]);}
- var hl=(lightMode()==='headlight'||lightMode()==='both');if(ni.headlight!==hl){ni.headlight=hl;}st.headlight=hl;}
-var seatKey=null,seatOpts=null,seatScene=null,xrWorld=null,seatOn=false,seatY=0;
-st.seat='';
-/* the headset seat, from the size heading's data-xr: S Y Z EYE */
-function seatTick(){var v=vp();if(!v||!v.browser||!v.opts||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- var h=document.getElementById('chess-3d-size');var txt=h?(h.getAttribute('data-xr')||''):'';
- var a=txt.split(' ').filter(Boolean).map(Number);if(a.length!==4||a.some(isNaN)){return;}
- var S=a[0],Y=a[1],Z=a[2],EYE=a[3],on=xrOn(),world=null,wd=v.opts.worldDef;
- if(wd){try{world=scene.getNamedNode(wd);}catch(e){}}
- if(!on){xrWorld=null;if(seatOn){floor=false;st.floor=false;}}seatOn=on;
- var sd=v.opts.seatDef,seat=null;if(sd){try{seat=scene.getNamedNode(sd);}catch(e){}if(!seat){return;}}
- var sy=(on&&floor)?0:EYE;seatY=sy;st.seatY=sy;
- if(seat){var sp=seat.position;if(!sp||Math.abs(sp.y-sy)>1e-9){seat.position=vec(0,sy,0);}}
- if(txt!==seatKey||v.opts!==seatOpts||scene!==seatScene){
-  v.opts.xrScale=S;v.opts.xrTranslation=(on&&xrWorld)?xrWorld.slice():[0,Y,Z];
-  if(seat){seat.position=vec(0,sy,0);seat.orientation=new X3D.SFRotation(0,0,1,0);}
-  if(on&&world){world.scale=vec(S,S,S);var t=xrWorld||[0,Y,Z];world.translation=vec(t[0],t[1],t[2]);}
-  seatKey=txt;seatOpts=v.opts;seatScene=scene;st.seat=txt;}
- if(on&&world){var w=world.translation;xrWorld=[w.x,w.y,w.z];}}
-/* each headset frame: park size walks by thumbstick, table-top moves by the handle */
-var xrBad=null,lastT=null,held=null;
-st.walked=0;st.handle=false;
-function isTable(){var h=document.getElementById('chess-3d-size');
- return !!h&&(h.getAttribute('data-xr')||'').indexOf('0.0001')===0;}
-function xrFrame(sess,t,f){try{fpsCount(sess,t);}catch(e){rec(e);}
- /* foveation on the layer the session actually draws into (public-15: the layer's constructor,
-    wrapped, was never called on the Quest; foveation read null) */
- try{var rs=sess.renderState||{},all=[];if(rs.baseLayer){all.push(['baseLayer',rs.baseLayer]);}
-   (rs.layers||[]).forEach(function(l,i){all.push(['layers['+i+']',l]);});
-   if(!sess.chess3dFov||sess.chess3dFov!==all.length){sess.chess3dFov=all.length;var seen=[];
-    all.forEach(function(p){var l=p[1],n=(l&&l.constructor&&l.constructor.name)||'?';
-     if(l&&('fixedFoveation' in l)){try{l.fixedFoveation=1;}catch(e){}seen.push(p[0]+' '+n+' '+l.fixedFoveation);}
-     else{seen.push(p[0]+' '+n+' no field');}});
-    st.foveation=seen.length?seen.join('; '):'no layer';}}catch(e){st.foveation='error: '+(e&&e.message);}
- if(xrBad===sess){return;}
- try{xrStep(sess,t,f);}catch(e){xrBad=sess;rec(e);}}
-function xrStep(sess,t,f){
- if(!xrOn()||!RS){lastT=null;hideXR();return;}
- var v=vp();if(!v||!v.browser||!v.opts){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- var world=null;try{world=scene.getNamedNode(v.opts.worldDef);}catch(e){}if(!world){return;}
- if(!document.getElementById('chess-3d-size')){return;}
- /* a dropped frame never becomes a long step (public-15b) */
- var dt=(lastT===null)?0:Math.min(0.05,Math.max(0,(t-lastT)/1000));lastT=t;
- panelStep(sess,f);
- if(isTable()){hideXR();handleStep(sess,world);}
- else{if(walkStep(sess,f,world,dt)){lastWalk=t;}
-  /* passthrough (public-20): the grip turns the board (no teleport into a real room), and the
-     walking bound is off (it would drag the board after a person walking about the room) */
-  if(st.ar){turnStep(sess,world);}else{teleStep(sess,f,world,t);}
-  seatStep(sess,world);if(!st.ar){boundStep(f,world);}ringStep(f,t);}}
-/* public-22: B or Y (button 5) opens the sky panel 0.9 m ahead at chest height, facing the player,
-   or closes it; not in passthrough.  A tile's pick sets the page's Sky menu (as the menu does) and
-   shows Loading until the new sky is bound, then the panel closes */
-var panelDown=false;st.panelOpens=0;st.panelPicks=0;
-function panelStep(sess,f){if(!UI||!UI.panel){return;}var ss=sess.inputSources||[],on=false;
- for(var i=0;i<ss.length;i++){var b=ss[i].gamepad&&ss[i].gamepad.buttons;if(b&&b[5]&&b[5].pressed){on=true;}}
- if(on&&!panelDown){if(UI.panel.on){panelShow(false);}
-  else if(!st.ar){var pose=f.getViewerPose(RS);
-   if(pose){var p=pose.transform.position,m=pose.transform.matrix,fx=-m[8],fz=-m[10],l=Math.sqrt(fx*fx+fz*fz)||1;fx/=l;fz/=l;
-    UI.panel.tf.translation=vec(p.x+fx*0.9,p.y+seatY-0.2,p.z+fz*0.9);
-    UI.panel.tf.rotation=new X3D.SFRotation(0,1,0,Math.atan2(-fx,-fz));panelShow(true);st.panelOpens++;}}}
- panelDown=on;}
-function panelShow(on){if(!UI||!UI.panel){return;}UI.panel.on=on;st.panelOn=on;setSw(UI.panel.sw,on);
- if(!on){UI.panel.waiting=null;if(UI.panel.cue){setSw(UI.panel.cue,false);}}else{panelCue();panelMark();}}
-/* the panel's Loading line, made once X_ITE's Text component is in (coordTick asks for it) */
-function panelCue(){var P=UI&&UI.panel;if(!P){return null;}if(P.cue||CO.text!=='loaded'){return P.cue;}
- try{var s=P.scene,csw=s.createNode('Switch'),csh=s.createNode('Shape'),cap=s.createNode('Appearance'),cum=s.createNode('UnlitMaterial'),ctx=s.createNode('Text'),cfs=s.createNode('FontStyle');
-  cfs.size=0.035;cfs.justify=new X3D.MFString('MIDDLE','MIDDLE');ctx.string=new X3D.MFString('Loading...');ctx.fontStyle=cfs;cum.emissiveColor=col(1,1,1);
-  cap.material=cum;csh.appearance=cap;csh.geometry=ctx;csw.whichChoice=-1;csw.children.push(csh);P.cueTf.children.push(csw);P.cue=csw;st.panelCue=true;}catch(x){rec(x);}
- return P.cue;}
-function panelMark(){var s=document.querySelector('#chess-sky-field select'),k=s?s.value:'';
- var t=UI.panel.tiles.filter(function(x){return x.key===k;})[0];if(t){UI.panel.frame.translation=vec(t.x,t.y,-0.004);}}
-function panelPick(k){var s=document.querySelector('#chess-sky-field select');if(!s||!UI||!UI.panel){return;}st.panelPicks++;
- if(s.value!==k){s.value=k;s.dispatchEvent(new Event('change',{bubbles:true}));UI.panel.waiting=k;var c=panelCue();if(c){setSw(c,true);}}
- else{panelShow(false);}panelMark();}
-function panelWait(){if(UI&&UI.panel&&UI.panel.waiting&&(st.sky||'').indexOf(UI.panel.waiting+'-sky')>=0){panelShow(false);}}
-st.panelPick=function(k){panelPick(k);};
-/* the grip held: the controller's turn about the vertical turns the board about its center */
-var TN={last:null,base:null};st.turned=0;
-function qOf(x,y,z,a){var s=Math.sin(a/2);return [x*s,y*s,z*s,Math.cos(a/2)];}
-function turnStep(sess,world){var ss=sess.inputSources||[],src=null;
- for(var i=0;i<ss.length;i++){var b=ss[i].gamepad&&ss[i].gamepad.buttons&&ss[i].gamepad.buttons[1];
-  if(b&&b.pressed&&(b.value===undefined||b.value>=0.6)){src=ss[i];break;}}
- var m=src&&src.matrix;if(!m){TN.last=null;return;}
- var yaw=Math.atan2(-m[8],-m[10]);
- if(TN.last!==null){var d=yaw-TN.last;if(d>Math.PI){d-=2*Math.PI;}if(d<-Math.PI){d+=2*Math.PI;}
-  if(Math.abs(d)>0.0005){var r=world.rotation;if(TN.base===null){TN.base=[r.x,r.y,r.z,r.angle];}
-   var p=qOf(0,1,0,d),q=qOf(r.x,r.y,r.z,r.angle);
-   var w=p[3]*q[3]-p[0]*q[0]-p[1]*q[1]-p[2]*q[2],x=p[3]*q[0]+p[0]*q[3]+p[1]*q[2]-p[2]*q[1],
-       y=p[3]*q[1]-p[0]*q[2]+p[1]*q[3]+p[2]*q[0],z=p[3]*q[2]+p[0]*q[1]-p[1]*q[0]+p[2]*q[3];
-   var ang=2*Math.acos(Math.max(-1,Math.min(1,w))),sn=Math.sqrt(Math.max(0,1-w*w));
-   world.rotation=(sn<1e-9)?new X3D.SFRotation(0,0,1,0):new X3D.SFRotation(x/sn,y/sn,z/sn,ang);st.turned+=d;}}
- TN.last=yaw;}
-/* public-15b, after Dave on the Quest 3: 'Park-sized board jumps around easily if you touch the
-   controllers ... it can jump into the distance or behind me'.  A grip brushed while holding the
-   controller aimed a teleport up to 20 m away, behind included, and its release jumped there.
-   Now: a teleport only after the grip has been held firmly for 0.3 s with its marker shown, its
-   aim kept within 3 m of the board's edge, and the player kept there too; A or X, or a press of
-   the thumbstick, takes the player back to the seat */
-var TELE_HOLD=300,EDGE=3;
-function bound(S){return S*2550+EDGE;}
-function worldScale(world){var s=world.scale;return s?s.x:0.001;}
-function clampToBoard(p,world){var w=world.translation,R=bound(worldScale(world));
- return [Math.max(w.x-R,Math.min(w.x+R,p[0])),Math.max(w.z-R,Math.min(w.z+R,p[1]))];}
-function boundStep(f,world){var pose=f.getViewerPose(RS);if(!pose){return;}
- var h=pose.transform.position,w=world.translation,R=bound(worldScale(world)),dx=0,dz=0;
- if(h.x-w.x>R){dx=h.x-w.x-R;}else if(h.x-w.x<-R){dx=h.x-w.x+R;}
- if(h.z-w.z>R){dz=h.z-w.z-R;}else if(h.z-w.z<-R){dz=h.z-w.z+R;}
- if(dx||dz){world.translation=vec(w.x+dx,w.y,w.z+dz);st.bounded=(st.bounded||0)+1;}}
-var seatDown=false;st.reseats=0;
-function seatStep(sess,world){var ss=sess.inputSources||[],on=false;
- for(var i=0;i<ss.length;i++){var b=ss[i].gamepad&&ss[i].gamepad.buttons;
-  if(b&&((b[4]&&b[4].pressed)||(b[3]&&b[3].pressed))){on=true;}}
- if(on&&!seatDown){var h=document.getElementById('chess-3d-size');
-  var a=(h?(h.getAttribute('data-xr')||''):'').split(' ').filter(Boolean).map(Number);
-  if(a.length===4){world.translation=vec(0,a[1],a[2]);st.reseats++;tele=false;aim=null;
-   if(TN.base){world.rotation=new X3D.SFRotation(TN.base[0],TN.base[1],TN.base[2],TN.base[3]);TN.base=null;st.turned=0;}}}
- seatDown=on;}
-function walkStep(sess,f,world,dt){if(dt<=0){return;}
- var ss=sess.inputSources||[],src=null;
- for(var i=0;i<ss.length;i++){var g=ss[i].gamepad,ax=g&&g.axes;
-  if(ax&&(Math.abs(ax[2]||0)>0.25||Math.abs(ax[3]||0)>0.25)){src=ss[i];break;}}
- if(!src){return;}
- var pose=f.getViewerPose(RS);if(!pose){return;}var m=pose.transform.matrix;
- var fx=-m[8],fz=-m[10],fl=Math.sqrt(fx*fx+fz*fz),rx=m[0],rz=m[2],rl=Math.sqrt(rx*rx+rz*rz);
- if(fl<1e-6||rl<1e-6){return;}fx/=fl;fz/=fl;rx/=rl;rz/=rl;
- var dz=function(a){return Math.abs(a)<0.25?0:a;},a2=dz(src.gamepad.axes[2]||0),a3=dz(src.gamepad.axes[3]||0),k=1.2*dt;
- var sx=(fx*-a3+rx*a2)*k,sz=(fz*-a3+rz*a2)*k;
- var w=world.translation;world.translation=vec(w.x-sx,w.y,w.z-sz);
- st.walked+=Math.sqrt(sx*sx+sz*sz);return true;}
-function handleStep(sess,world){if(!held){return;}
- var ss=sess.inputSources||[],src=null;
- for(var i=0;i<ss.length;i++){var g=ss[i].gamepad;
-  if(g&&g.buttons&&g.buttons[0]&&g.buttons[0].pressed){src=ss[i];break;}}
- var m=src&&src.matrix;if(!m){held.last=null;return;}
- var p=[m[12],m[13],m[14]];
- if(held.last){var w=world.translation;
-  world.translation=vec(w.x+p[0]-held.last[0],w.y+p[1]-held.last[1],w.z+p[2]-held.last[2]);}
- held.last=p;}
-/* park size: grip (button 1) aims a teleport at the floor, release jumps there; a comfort ring while walking */
-var tele=false,aim=null,lastWalk=null;
-function hideXR(){tele=false;aim=null;lastWalk=null;st.aim=null;st.ring=false;
- if(UI&&UI.aim){setSw(UI.aim.sw,false);}if(UI&&UI.ring){setSw(UI.ring.sw,false);}}
-var teleT0=null;st.teleCancels=0;
-function teleStep(sess,f,world,t){
- var ss=sess.inputSources||[],src=null,i;
- for(i=0;i<ss.length;i++){var g=ss[i].gamepad,b=g&&g.buttons&&g.buttons[1];
-  if(b&&b.pressed&&(b.value===undefined||b.value>=0.6)){src=ss[i];break;}}
- if(src){if(!tele){teleT0=t;}tele=true;aim=null;var m=src.matrix;
-  if(m&&t-teleT0>=TELE_HOLD*0.5){var oy=m[13]+seatY,dy=-m[9];
-   if(dy<0){var tt=-oy/dy;if(tt>=0&&tt<20){aim=clampToBoard([m[12]-m[8]*tt,m[14]-m[10]*tt],world);}}}}
- else if(tele){tele=false;var p=aim,held=t-(teleT0||t);aim=null;teleT0=null;
-  if(p&&held<TELE_HOLD){p=null;st.teleCancels++;}
-  if(p){var pose=f.getViewerPose(RS);
-   if(pose){var h=pose.transform.position,w=world.translation;
-    world.translation=vec(w.x-(p[0]-h.x),w.y,w.z-(p[1]-h.z));st.teleports++;}}}
- if(UI&&UI.aim){if(aim){UI.aim.tf.translation=vec(aim[0],0.03,aim[1]);}setSw(UI.aim.sw,!!aim);}
- st.aim=aim?[aim[0],aim[1]]:null;}
-function ringStep(f,t){if(!UI||!UI.ring){return;}
- var on=lastWalk!==null&&t-lastWalk<300,pose=on?f.getViewerPose(RS):null;
- if(pose){var p=pose.transform.position,q=pose.transform.orientation;
-  UI.ring.tf.translation=vec(p.x,p.y+seatY,p.z);
-  var qw=Math.max(-1,Math.min(1,q.w)),s=Math.sqrt(1-qw*qw),a=2*Math.acos(qw);
-  UI.ring.tf.rotation=(s<1e-6)?new X3D.SFRotation(0,0,1,0):new X3D.SFRotation(q.x/s,q.y/s,q.z/s,a);}
- else{on=false;}
- setSw(UI.ring.sw,on);st.ring=on;}
-/* the sky: the size heading's data-sky (the set's atlas, then the ground's r g b): the atlas
-   is cut into its six faces once (3 x 2: front back left, right top bottom; kept as blob
-   addresses), bound as a Background in the scene's y-up root, the ground recolored; with
-   none, or while the 3D board is hidden (nothing fetched), the scene's own white and green */
-var SKY={scene:null,key:null,node:null,mat:null,orig:null,cut:{}},FACES=['front','back','left','right','top','bottom'];
-st.sky='';
-function skyCut(src,done){var c=SKY.cut[src];if(c&&c.urls){done(c.urls);return;}
- if(c){c.wait.push(done);return;}
- c=SKY.cut[src]={urls:null,wait:[done]};
- var fin=function(u){if(!u){delete SKY.cut[src];}else{c.urls=u;}c.wait.forEach(function(f){f(u);});c.wait=[];};
- var img=new Image();
- img.onerror=function(){fin(null);};
- img.onload=function(){try{var w=Math.floor(img.naturalWidth/3),h=Math.floor(img.naturalHeight/2),out=[],left=6;
-  for(var i=0;i<6;i++){(function(i){var cv=document.createElement('canvas');cv.width=w;cv.height=h;
-   cv.getContext('2d').drawImage(img,(i%3)*w,Math.floor(i/3)*h,w,h,0,0,w,h);
-   cv.toBlob(function(b){out[i]=b?URL.createObjectURL(b):null;if(--left===0){fin(out.every(Boolean)?out:null);}},'image/jpeg',0.95);})(i);}}
-  catch(e){rec(e);fin(null);}};
- img.src=src;}
-function skyMat(n,d){if(!n||d>5){return null;}
- try{if(n.getNodeTypeName()==='Material'){return n;}}catch(e){return null;}
- var ks=['children','appearance','material'];
- for(var i=0;i<ks.length;i++){var c=null;try{c=n[ks[i]];}catch(e){}if(!c){continue;}
-  if(ks[i]==='children'){for(var j=0;j<c.length;j++){var m=skyMat(c[j],d+1);if(m){return m;}}}
-  else{var m2=skyMat(c,d+1);if(m2){return m2;}}}
- return null;}
-/* public-14: the sky is GEOMETRY, six unlit textured quads inside the world 40 m out, not an X3D
-   Background.  On a Quest 2 in a headset session X_ITE 16.2.0's Background drawing (drawSphere
-   and drawCube) threw 'Cannot read properties of undefined (reading mode)' every so often, and
-   the board came back unlit; the quads are drawn by the ordinary Shape path, as the pieces are.
-   The box is built once a scene (bboxSize small, so viewAll and the reset do not fit it), white
-   with no sky; once it stands, every Background's transparency is 1, so X_ITE never draws one. */
-var SKYG={scene:null,tf:null,aps:[],tex:[]};
-/* light from above in the scene's own y-up frame (X_ITE's headlight is switched off in navTick):
-   added to whatever scene X_ITE holds, by a tick of its own -- not only once the pieces are set
-   up, so no scene is ever drawn unlit (public-14: black after a headset session on a Quest 2,
-   and black on the unseated landing) */
-/* public-16: the 3D board is the default view at a table, on a screen 700 px wide or more with
-   WebGL; the flat board stays one click away and is the default on a phone.  The visitor's own
-   choice, made with the switch, is kept in this browser (localStorage).  3D that cannot start
-   (no X_ITE browser 15 s after it was shown) falls back to the flat board, with a note */
-var VIEWK='chess-view',viewDone=false,viewOnAt=null;st.viewAuto='';st.viewFallback=false;
-function viewPref(){var p=null;try{p=localStorage.getItem(VIEWK);}catch(e){}
- if(p==='3d'||p==='2d'){return p;}
- var gl=false;try{var c=document.createElement('canvas');gl=!!(c.getContext('webgl2')||c.getContext('webgl'));}catch(e){}
- return (gl&&window.innerWidth>=700)?'3d':'2d';}
-function viewNote(m){var e=document.getElementById('chess-view-note');if(e){e.textContent=m||'';e.style.display=m?'':'none';}}
-function viewTick(){var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');if(!cb){return;}
- if(!cb.chess3dPref){cb.chess3dPref=true;
-  cb.addEventListener('change',function(){if(cb.chess3dAuto){cb.chess3dAuto=false;return;}
-   try{localStorage.setItem(VIEWK,cb.checked?'3d':'2d');}catch(e){}viewNote('');});}
- var atTable=!!document.querySelector('table.chess-board');
- /* a watcher starts on the flat board (public-17: each 3D watcher is a 3D page on the server);
-    their own saved choice is left as it is, and the switch is one click away */
- if(!viewDone&&atTable){viewDone=true;var tw=document.querySelector('table.chess-board'),
-   watcher=!!tw&&tw.getAttribute('data-watcher')==='1',p=watcher?'2d':viewPref();st.viewAuto=p;
-  if(p==='3d'&&!cb.checked){cb.chess3dAuto=true;cb.click();viewOnAt=performance.now();}}
- if(cb.checked&&viewOnAt!==null){var v=vp();
-  if(v&&v.browser&&v.browser.currentScene){viewOnAt=null;}
-  else if(performance.now()-viewOnAt>15000){viewOnAt=null;st.viewFallback=true;cb.chess3dAuto=true;cb.click();
-   viewNote('The 3D board could not start in this browser; here is the flat board.');}}}
-/* the board's coordinates on the 3D board's border, a to h and 1 to 8 as the player sees them:
-   the viewer is always on the world's -Y side (the model turns for Black), so only the order flips */
-var CO={scene:null,side:null,tf:null};
-/* shown3d: the 3D board is on.  The coordinates' fonts and the board's textures are fetched only
-   then, never for a visitor who keeps the flat board */
-function shown3d(){var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');return !!(cb&&cb.checked);}
-function coordTick(){if(!shown3d()){return;}var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- var tb=document.querySelector('table.chess-board');var side=tb?(tb.getAttribute('data-side')||'white'):'white';
- if(CO.scene===scene&&CO.side===side){return;}
- var world=null;try{world=scene.getNamedNode(v.opts.worldDef);}catch(e){}if(!world){return;}
- /* X_ITE loads its Text component on request (FontStyle and Text are unknown until then) */
- if(CO.text!=='loaded'){if(!CO.text){CO.text='asked';
-   try{v.browser.loadComponents(v.browser.getComponent('Text',1)).then(function(){CO.text='loaded';},function(e){CO.text='failed';rec(e);});}
-   catch(e){CO.text='failed';rec(e);}}
-  return;}
- try{if(CO.scene===scene&&CO.tf){var c=world.children,i;for(i=c.length-1;i>=0;i--){if(c[i]===CO.tf){c.splice(i,1);break;}}}
-  var tf=scene.createNode('Transform');tf.bboxCenter=vec(0,0,0);tf.bboxSize=vec(1,1,1);
-  var fs=scene.createNode('FontStyle');fs.family=new X3D.MFString('SANS');fs.size=150;fs.justify=new X3D.MFString('MIDDLE','MIDDLE');
-  var mat=scene.createNode('UnlitMaterial');mat.emissiveColor=col(0.95,0.9,0.78);
-  var ap=scene.createNode('Appearance');ap.material=mat;
-  var black=(side==='black'),E=2475,k;
-  var put=function(txt,x,y){var t=scene.createNode('Transform');t.translation=vec(x,y,4);
-   var sh=scene.createNode('Shape'),tx=scene.createNode('Text');tx.string=new X3D.MFString(txt);tx.fontStyle=fs;
-   sh.appearance=ap;sh.geometry=tx;t.children.push(sh);tf.children.push(t);};
-  for(k=0;k<8;k++){var f=black?7-k:k,r=black?7-k:k;
-   put('abcdefgh'.charAt(f),(k-3.5)*600,-E);put(String(r+1),-E,(k-3.5)*600);}
-  world.children.push(tf);CO.scene=scene;CO.side=side;CO.tf=tf;st.coords=16;}catch(e){rec(e);}}
-/* public-16: the 3D board in wood -- maple and walnut squares, a mahogany border, green baize on
-   the ground at table-top size (the lawn, colored by the sky, at park size).  The size heading's
-   data-board holds the four textures' addresses; they go onto the board's own boxes here, each
-   square with its own offset and half-turn of the grain (fixed by the square, so both players
-   see the same board), lit like the rest (Material, white under the texture) */
-var BD={scene:null,tex:null,mats:[],ground:null,baize:null,table:null};st.board='';
-function bdAp(n,d){if(!n||d>4){return null;}var t='';try{t=n.getNodeTypeName();}catch(e){return null;}
- if(t==='Appearance'){return n;}
- if(t==='Shape'){try{return n.appearance;}catch(e){return null;}}
- var c=null;try{c=n.children;}catch(e){}if(c){for(var j=0;j<c.length;j++){var a=bdAp(c[j],d+1);if(a){return a;}}}return null;}
-function boardTick(){if(!shown3d()){return;}var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- var h=document.getElementById('chess-3d-size');if(!h){return;}
- var a=(h.getAttribute('data-board')||'').split(' ').filter(Boolean);if(a.length!==4){return;}
- var world=null;try{world=scene.getNamedNode(v.opts.worldDef);}catch(e){}if(!world){return;}
- var cont=null;try{cont=world.children[1].children[0];}catch(e){}if(!cont||cont.children.length<66){return;}
- if(BD.scene!==scene){
-  try{var mk=function(u,s){var t=scene.createNode('ImageTexture');t.url=new X3D.MFString(u);return t;};
-   var T={light:mk(a[0]),dark:mk(a[1]),border:mk(a[2]),baize:mk(a[3])};
-   var white=function(ap){try{if(ap.material){ap.material.diffuseColor=col(1,1,1);}}catch(e){}};
-   for(var i=0;i<64;i++){var ap=bdAp(cont.children[2+i],0);if(!ap){continue;}
-    var f=i%8,r=Math.floor(i/8),lt=((f+r)%2===1);
-    var tt=scene.createNode('TextureTransform');tt.translation=new X3D.SFVec2f(((i*37)%101)/101,((i*61)%103)/103);
-    tt.rotation=((i*13)%2)?Math.PI:0;
-    ap.texture=lt?T.light:T.dark;ap.textureTransform=tt;white(ap);}
-   var bap=bdAp(cont.children[1],0);if(bap){var bt=scene.createNode('TextureTransform');bt.scale=new X3D.SFVec2f(3,3);
-    bap.texture=T.border;bap.textureTransform=bt;white(bap);}
-   BD.ground=bdAp(cont.children[0],0);BD.baize=T.baize;BD.scene=scene;BD.table=null;st.board='wood';}
-  catch(e){rec(e);return;}}
- var tbl=isTable();
- /* public-25: at table-top size the board stands on the park table, so the ground is no longer
-    the baize at table height: the lawn (colored by the sky) goes down to the floor, 7,580 units
-    below the board's top, and six times wider.  Set only when the size changes */
- if(BD.ground&&tbl!==BD.table){BD.table=tbl;
-  try{BD.ground.texture=null;SKY.key=null;var gt=cont.children[0];
-   /* the lawn's own place kept as numbers: a field read back is the live field, which the
-      first set would change under it */
-   if(gt&&gt.translation){if(BD.gtScene!==scene){var t0=gt.translation,s0=gt.scale;BD.gtScene=scene;BD.gt0=[t0.x,t0.y,t0.z,s0.x,s0.y,s0.z];}
-    var g0=BD.gt0;if(tbl){gt.translation=vec(0,0,-7590);gt.scale=vec(6,6,1);}else{gt.translation=vec(g0[0],g0[1],g0[2]);gt.scale=vec(g0[3],g0[4],g0[5]);}}}catch(e){rec(e);}
-  st.board=tbl?'wood, table':'wood, lawn';}}
-var LT={scene:null,nodes:[]};st.lights=0;st.lightMode='';st.headlight=null;
-/* the lighting (public-14): the size heading's data-light, 'auto' unless the page's Lighting menu
-   says otherwise.  Auto is the sun and fill on a desktop, and the sun ALONE, with some ambient,
-   in the Quest browser: there the board and pieces came out black under the sun and fill
-   (public-13), the headlight lit the pieces but grazed the board dark at a level gaze in a
-   headset (public-14), and the Adreno GPU may mishandle more than one light.  Both at once
-   washes a desktop out, so it is only a setting to try */
-function lightMode(){var h=document.getElementById('chess-3d-size'),m=h?(h.getAttribute('data-light')||'auto'):'auto';
- if(m==='auto'){m=/OculusBrowser|Quest/i.test(navigator.userAgent||'')?'sun1':'sun';}st.lightMode=m;return m;}
-/* X_ITE 16.2.0 sets x3d_TextureCoordinateGenerator[i].mode for every textured Shape
-   (X3DSingleTextureCoordinateNode.setShaderUniforms); on the Quest's Adreno GPU the shader in use
-   has no such uniform (a compiler drops uniforms a shader does not use), and the read threw
-   'Cannot read properties of undefined (reading mode)'.  Guarded once a page: where the uniform is
-   missing the shader does not use it, so the call is skipped (public-15) */
-st.texGenGuard='';st.texGenSkips=0;
-function texGenGuard(scene){if(st.texGenGuard){return;}
- try{var n=scene.createNode('TextureCoordinate'),o=n&&n.getValue?n.getValue():null,p=o;
-  while(p&&!Object.prototype.hasOwnProperty.call(p,'setShaderUniforms')){p=Object.getPrototypeOf(p);}
-  if(!p){st.texGenGuard='not found';return;}
-  var f=p.setShaderUniforms;
-  p.setShaderUniforms=function(gl,shader,i){var a=shader&&shader.x3d_TextureCoordinateGenerator;
-   if(!a||!a[i||0]){st.texGenSkips++;return;}return f.apply(this,arguments);};
-  st.texGenGuard='on';}catch(e){st.texGenGuard='error: '+(e&&e.message);}}
-function lightTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- if(LT.scene!==scene){var nl=0;LT.nodes=[];[[[-0.35,-1,-0.45],0.95],[[0.5,-0.25,0.8],0.45]].forEach(function(L){
-   try{var dl=scene.createNode('DirectionalLight');dl.direction=vec(L[0][0],L[0][1],L[0][2]);dl.intensity=L[1];dl.global=true;
-    scene.rootNodes.push(dl);LT.nodes.push(dl);nl++;}catch(x){rec(x);}});
-  LT.scene=scene;st.lights=nl;}
-/* the modes: sun (the sun and fill, Gouraud), sun1 (the sun alone with some ambient: one light, for
-   a GPU that mishandles more than one; Automatic in the Quest browser), phong (the sun and fill,
-   lit per pixel), headlight, both */
- texGenGuard(scene);
- var m=lightMode(),two=(m==='sun'||m==='phong'||m==='both'),one=(m==='sun1');
- LT.nodes.forEach(function(dl,i){var on=two||(one&&i===0);try{if(dl.on!==on){dl.on=on;}}catch(e){}
-  var amb=(one&&i===0)?0.35:0;try{if(dl.ambientIntensity!==amb){dl.ambientIntensity=amb;}}catch(e){}});
- st.lightsOn=two?2:(one?1:0);
- var shade=(m==='phong')?'PHONG':'GOURAUD';try{if(v.browser.getBrowserOption('Shading')!==shade){v.browser.setBrowserOption('Shading',shade);}}catch(e){}}
-function skyBox(scene,world){if(SKYG.scene===scene&&SKYG.tf){return SKYG;}
- var H=40000,L=function(p){return vec(p[0]*H,-p[2]*H,p[1]*H);};
- /* corners in the scene's y-up root frame (front is -Z, toward Black), texture (0,0)(1,0)(1,1)(0,1);
-    the world turns them z-up: (x,y,z) is (x,-z,y) in it */
- var Q=[[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1]],[[1,-1,1],[-1,-1,1],[-1,1,1],[1,1,1]],
-        [[-1,-1,1],[-1,-1,-1],[-1,1,-1],[-1,1,1]],[[1,-1,-1],[1,-1,1],[1,1,1],[1,1,-1]],
-        [[-1,1,-1],[1,1,-1],[1,1,1],[-1,1,1]],[[-1,-1,1],[1,-1,1],[1,-1,-1],[-1,-1,-1]]];
- var tf=scene.createNode('Transform');tf.translation=vec(0,0,1600);tf.bboxCenter=vec(0,0,0);tf.bboxSize=vec(1,1,1);
- var aps=[],tex=[];
- Q.forEach(function(q){var sh=scene.createNode('Shape'),ap=scene.createNode('Appearance'),m=scene.createNode('UnlitMaterial'),
-   tx=scene.createNode('ImageTexture'),fs=scene.createNode('IndexedFaceSet'),co=scene.createNode('Coordinate'),tc=scene.createNode('TextureCoordinate');
-   co.point=new X3D.MFVec3f(L(q[0]),L(q[1]),L(q[2]),L(q[3]));
-   tc.point=new X3D.MFVec2f(new X3D.SFVec2f(0,0),new X3D.SFVec2f(1,0),new X3D.SFVec2f(1,1),new X3D.SFVec2f(0,1));
-   fs.coord=co;fs.texCoord=tc;fs.coordIndex=new X3D.MFInt32(0,1,2,3,-1);fs.solid=false;
-   tx.repeatS=false;tx.repeatT=false;m.emissiveColor=col(1,1,1);
-   ap.material=m;sh.appearance=ap;sh.geometry=fs;tf.children.push(sh);aps.push(ap);tex.push(tx);});
- world.children.push(tf);
- SKYG.scene=scene;SKYG.tf=tf;SKYG.aps=aps;SKYG.tex=tex;return SKYG;}
-/* every Background in the scene, wherever it stands (GWL's white one is not a root node), to a
-   depth of 6; kept per scene, so the walk is done once */
-var BGS={scene:null,list:[]};
-function skyBgsOff(scene,v){
- if(BGS.scene!==scene){var all=[];
-  var walk=function(n,d){if(!n||d>6){return;}var t='';try{t=n.getNodeTypeName();}catch(e){return;}
-   if(t==='Background'||t==='TextureBackground'){if(all.indexOf(n)<0){all.push(n);}return;}
-   var c=null;try{c=n.children;}catch(e){}if(c){for(var j=0;j<c.length;j++){walk(c[j],d+1);}}};
-  for(var i=0;i<scene.rootNodes.length;i++){walk(scene.rootNodes[i],0);}
-  BGS.scene=scene;BGS.list=all;}
- var n=0;BGS.list.forEach(function(b){try{if(b.transparency!==1){b.transparency=1;}n++;}catch(e){}});return n;}
-/* what stands under the board, by the sky's kind (data-sky's fifth word).  space (public-19): a
-   round stone platform 7.6 m across, its top flush with the squares' undersides, now a 64-sided
-   disc (public-20; the Cylinder was faceted); indoor (public-20): a round floor of the room's
-   color whose rim fades into the sky's own floor; ar (passthrough, public-20): nothing, the real
-   floor.  Each hides the lawn; at table-top size the baize stays, except in passthrough */
-var PF={scene:null,sw:null,floorCol:null,on:null,rgb:''};st.platform='';
-function disc(scene,rings,n,z,side){var P=[],I=[],A=[],i,k,r;
- P.push(vec(0,0,z));A.push(rings[0][1]);
- rings.forEach(function(rg){for(i=0;i<n;i++){var a=2*Math.PI*i/n;P.push(vec(rg[0]*Math.cos(a),rg[0]*Math.sin(a),z));A.push(rg[1]);}});
- for(i=0;i<n;i++){I.push(0,1+i,1+(i+1)%n,-1);}
- for(k=1;k<rings.length;k++){var b0=1+(k-1)*n,b1=1+k*n;for(i=0;i<n;i++){var j=(i+1)%n;I.push(b0+i,b1+i,b1+j,b0+j,-1);}}
- if(side){var top=1+(rings.length-1)*n,base=P.length;r=rings[rings.length-1][0];
-  for(i=0;i<n;i++){var a2=2*Math.PI*i/n;P.push(vec(r*Math.cos(a2),r*Math.sin(a2),z-side));A.push(1);}
-  for(i=0;i<n;i++){var j2=(i+1)%n;I.push(top+i,base+i,base+j2,top+j2,-1);}}
- var fs=scene.createNode('IndexedFaceSet'),co=scene.createNode('Coordinate');co.point=new X3D.MFVec3f(...P);
- fs.coord=co;fs.coordIndex=new X3D.MFInt32(...I);fs.solid=false;fs.creaseAngle=0.5;return {fs:fs,alpha:A};}
-function discShape(scene,d,mat){var sh=scene.createNode('Shape'),ap=scene.createNode('Appearance');ap.material=mat;sh.appearance=ap;sh.geometry=d.fs;return sh;}
-function platStep(scene,world,gnd,k){
- var w=k.split(' ').filter(Boolean),kind=w[4]||'',tbl=isTable();
- /* public-25: at table-top size too, the platform or the floor stands under the table, moved down
-    to the floor and ten times wider (PF.tf), set only when the size changes */
- var want=(kind==='ar')?'ar':(kind==='space'?'stone':(kind==='indoor'?'floor':''));
- if(PF.tf&&PF.tbl!==tbl){PF.tbl=tbl;try{PF.tf.translation=tbl?vec(0,0,-7580+600):vec(0,0,0);PF.tf.scale=tbl?vec(10,10,10):vec(1,1,1);}catch(e){rec(e);}}
- if(PF.scene!==scene){PF.on=null;PF.scene=scene;PF.sw=null;PF.tf=null;PF.floorCol=null;PF.rgb='';
-  try{var sw=scene.createNode('Switch');sw.whichChoice=-1;
-   var sm=scene.createNode('Material');sm.diffuseColor=col(0.27,0.27,0.29);sm.specularColor=col(0.12,0.12,0.12);
-   sw.children.push(discShape(scene,disc(scene,[[3800,1]],64,-60,40),sm));
-   var fd=disc(scene,[[3600,1],[6400,0]],64,-58,0),cc=scene.createNode('ColorRGBA'),fm=scene.createNode('Material');
-   fd.fs.color=cc;PF.floorCol={node:cc,alpha:fd.alpha};sw.children.push(discShape(scene,fd,fm));
-   var ptf=scene.createNode('Transform');ptf.children.push(sw);world.children.push(ptf);PF.tf=ptf;PF.tbl=null;PF.sw=sw;}catch(e){rec(e);}}
- if(want==='floor'&&PF.floorCol){var rgb=w.slice(1,4).join(' ');
-  if(rgb!==PF.rgb){PF.rgb=rgb;try{var c=w.slice(1,4).map(Number);
-    PF.floorCol.node.color=new X3D.MFColorRGBA(...PF.floorCol.alpha.map(function(al){return new X3D.SFColorRGBA(c[0],c[1],c[2],al);}));}catch(e){rec(e);}}}
- if(want===PF.on){return;}PF.on=want;st.platform=want;
- try{if(PF.sw){PF.sw.whichChoice=(want==='stone')?0:((want==='floor')?1:-1);}
-  var gm=skyMat(gnd,0);if(gm){gm.transparency=want?1:0;}}catch(e){rec(e);}}
-function skyTick(){var v=vp();if(!v||!v.browser||typeof X3D==='undefined'){return;}
- var scene=v.browser.currentScene;if(!scene){return;}
- var h=document.getElementById('chess-3d-size');if(!h){return;}
- var cb=document.querySelector('#chess-3d-opts input[type=checkbox]');
- var wd=v.opts&&v.opts.worldDef,world=null;if(wd){try{world=scene.getNamedNode(wd);}catch(e){}}
- var gnd=null;try{gnd=world.children[1].children[0].children[0];}catch(e){}if(!gnd){return;}
- var G=skyBox(scene,world);
- st.skyBackgroundsOff=skyBgsOff(scene,v);
- var k=(cb&&cb.checked)?(h.getAttribute('data-sky')||''):'',ar=(k.split(' ').filter(Boolean)[4]==='ar');st.ar=ar;
- /* passthrough (public-20): no sky at all, and the headset button asks for immersive-ar (X_ITE's
-    XRSessionMode option); the mode changes only outside a headset session */
- var s=ar?0.000001:((xrOn()&&isTable())?10:1);var sc=G.tf.scale;if(!sc||sc.x!==s){G.tf.scale=vec(s,s,s);}
- var mode=ar?'IMMERSIVE_AR':'IMMERSIVE_VR';
- if(!xrOn()&&st.xrMode!==mode){try{v.browser.setBrowserOption('XRSessionMode',mode);st.xrMode=mode;}catch(e){rec(e);}}
- platStep(scene,world,gnd,k);
- if(scene===SKY.scene&&k===SKY.key){return;}
- if(scene!==SKY.scene){SKY.mat=skyMat(gnd,0);SKY.orig=null;
-  if(SKY.mat){var c=SKY.mat.diffuseColor;SKY.orig=[c.r,c.g,c.b];}}
- var a=k.split(' ').filter(Boolean);
- SKY.scene=scene;SKY.key=k;st.sky='';
- G.aps.forEach(function(ap){ap.texture=null;});
- if(a.length>=4&&!ar){
-  if(SKY.mat){SKY.mat.diffuseColor=new X3D.SFColor(+a[1],+a[2],+a[3]);}
-  skyCut(a[0],function(u){if(!u||SKY.scene!==scene||SKY.key!==k){return;}
-   try{for(var i=0;i<6;i++){G.tex[i].url=new X3D.MFString(u[i]);G.aps[i].texture=G.tex[i];}st.sky=a[0];}catch(e){rec(e);}});}
- else if(SKY.mat&&SKY.orig){SKY.mat.diffuseColor=new X3D.SFColor(SKY.orig[0],SKY.orig[1],SKY.orig[2]);}}
-function tick(){try{if(!xrOn()){hideXR();}}catch(e){rec(e);}try{fpsTick();}catch(e){rec(e);}try{navTick();}catch(e){rec(e);}try{lightTick();}catch(e){rec(e);}try{viewTick();}catch(e){rec(e);}try{coordTick();}catch(e){rec(e);}try{boardTick();}catch(e){rec(e);}try{diagTick();}catch(e){rec(e);}try{seatTick();}catch(e){rec(e);}try{skyTick();}catch(e){rec(e);}try{panelWait();}catch(e){rec(e);}try{pieceTick();}catch(e){rec(e);}try{refresh();}catch(e){rec(e);}}
-var moQ=false;
-try{new MutationObserver(function(rs){
-  if(rs.every(function(r){var t=r.target;return t&&t.closest&&t.closest('#chess-3d-error,#chess-3d-fps');})){return;}
-  if(!moQ){moQ=true;setTimeout(function(){moQ=false;tick();},0);}})
- .observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-dests','data-k','data-c']});}
-catch(e){console.warn('chess3d observer',e);}
-function vp(){var g=window.GWL_XITE;if(!g||!g.viewports){return null;}
- var v=g.viewports,ks=Array.isArray(v)?null:Object.keys(v),l=ks?ks.map(function(k){return v[k];}):v;
- for(var i=0;i<l.length;i++){if(l[i]&&l[i].browser){VPID=(l[i].id!==undefined)?l[i].id:(ks?ks[i]:i);return l[i];}}return null;}
-function eye(){var g=window.GWL_XITE;if(!g||typeof g.pose!=='function'){return null;}
- var p=null;try{p=g.pose(VPID);}catch(e){return null;}
- if(!p||!p.position){return null;}var q=p.position;
- var qx=(q.x!==undefined)?q.x:q[0],qy=(q.y!==undefined)?q.y:q[1],qz=(q.z!==undefined)?q.z:q[2];
- var E={x:qx,y:-qz,z:qy},tb=document.querySelector('.chess-board');
- if(tb&&tb.getAttribute('data-side')==='black'){E.x=-E.x;E.y=-E.y;}
- return E;}"
+   "(function(){"
+   ;; section 1: the state, the red error line, the WebXR wrappers, the headset frame rate
+   (cs-ps
+    '(progn
+ (ps:var *sq* 600)
+ (ps:var *key* "chess3d")
+ (ps:var *vpid* nil)
+ (ps:var st (setf (ps:@ window chess3d)
+                  (ps:create proxies (array) selected nil markers (array) hover nil drag nil anim false
+                             redraws 0 ghost false ghost-kinds 0
+                             last-error "" earlier-error (or (ps:chain session-storage (get-item "chess-3d-error")) ""))))
+ ;; public-15c: the red line shows this page's errors only.  One kept from an earlier page of the
+ ;; same tab (sessionStorage) is shown in the diagnostics as that; on the Quest 3 a public-14
+ ;; error, kept that way, read as public-15's own
+ (defun show-err ()
+   (let ((e (ps:chain document (get-element-by-id "chess-3d-error"))))
+     (when e
+       (if (ps:@ st last-error)
+           (setf (ps:@ e text-content) (+ "Last 3D error: " (ps:@ st last-error))
+                 (ps:@ e style display) "")
+           (setf (ps:@ e text-content) ""
+                 (ps:@ e style display) "none")))))
+ (defun rec (x)
+   (let ((m (if (and x (ps:@ x message)) (ps:@ x message) (-string x)))
+         (sk (if (and x (ps:@ x stack)) (-string (ps:@ x stack)) "")))
+     ;; X_ITE's own resize handler throws while a redrawn scene replaces the old canvas; the new
+     ;; scene comes up regardless, so that one is not shown to the player (in-house, P4b)
+     (if (and (ps:chain (ps:regex "/limitFramebufferSize/") (test sk)) (ps:chain (ps:regex "/x_ite/") (test sk)))
+         (setf (ps:@ st xite-resize-errors) (+ (or (ps:@ st xite-resize-errors) 0) 1))
+         (progn
+           (setf (ps:@ st last-error) m
+                 (ps:@ st last-stack) (ps:chain sk (slice 0 600)))
+           ;; how often, and when (public-15: on a Quest 2 the frame-rate line kept a second with no frame)
+           (setf (ps:@ st errors) (+ (or (ps:@ st errors) 0) 1)
+                 (ps:@ st error-times) (or (ps:@ st error-times) (array)))
+           (when (< (ps:@ st error-times length) 20)
+             (ps:chain st error-times (push (/ (ps:chain -math (round (/ (ps:chain performance (now)) 100))) 10))))
+           (ps:try (ps:chain session-storage (set-item "chess-3d-error" m))
+                   (:catch (e)))
+           (show-err)))))
+ (ps:chain window (add-event-listener "error" (lambda (ev) (rec (or (ps:@ ev error) (ps:@ ev message))))))
+ (ps:chain window (add-event-listener "unhandledrejection" (lambda (ev) (rec (ps:@ ev reason)))))
+ (when (and (ps:@ window -x-r-session) (ps:@ -x-r-session prototype request-animation-frame)
+            (not (ps:@ -x-r-session prototype chess3d-wrapped)))
+   (ps:var raf-x (ps:@ -x-r-session prototype request-animation-frame))
+   (setf (ps:@ -x-r-session prototype request-animation-frame)
+         (lambda (cb)
+           (let ((sess this))
+             (ps:chain raf-x (call this (lambda (tt f)
+                                          (ps:try (progn (xr-frame sess tt f) (cb tt f))
+                                                  (:catch (e) (rec e) (throw e)))))))))
+   (setf (ps:@ -x-r-session prototype chess3d-wrapped) t))
+ ;; the reference space the session's last request resolved to; 'local' is tried as 'local-floor' first
+ (ps:var *rs* nil)
+ (ps:var floor false)
+ (setf (ps:@ st floor) false (ps:@ st teleports) 0 (ps:@ st aim) nil (ps:@ st ring) false)
+ (defun rs-got (s fl)
+   (setf *rs* s floor fl (ps:@ st floor) fl)
+   (ps:try (seat-tick) (:catch (e) (rec e)))
+   s)
+ (when (and (ps:@ navigator xr) (ps:@ navigator xr request-session) (not (ps:@ navigator xr chess3d-floor)))
+   (ps:var rqs (ps:@ navigator xr request-session))
+   (setf (ps:@ navigator xr request-session)
+         (lambda (mode opts)
+           (let ((self this) (o (ps:create)))
+             (setf opts (or opts (ps:create)))
+             (ps:for-in (k opts) (setf (aref o k) (aref opts k)))
+             (let ((of (ps:chain (or (ps:@ o optional-features) (array)) (slice))))
+               (when (< (ps:chain of (index-of "local-floor")) 0) (ps:chain of (push "local-floor")))
+               (setf (ps:@ o optional-features) of))
+             (ps:chain rqs (call self mode o)))))
+   (setf (ps:@ navigator xr chess3d-floor) t))
+ ;; fixed foveation on the session's layer (public-14): the Quest browser draws the edges of each
+ ;; eye at lower resolution, its cheapest GPU saving; where the layer has no such field, nothing
+ (setf (ps:@ st foveation) nil)
+ (when (and (ps:@ window -x-r-web-g-l-layer) (not (ps:@ window -x-r-web-g-l-layer chess3d-fov)))
+   (ps:var -x-l (ps:@ window -x-r-web-g-l-layer))
+   (ps:var -x-w (lambda (s gl o)
+                  (let ((l (ps:new (-x-l s gl o))))
+                    (ps:try (if (ps:in "fixedFoveation" l)
+                                (setf (ps:@ l fixed-foveation) 1
+                                      (ps:@ st foveation) (ps:@ l fixed-foveation))
+                                (setf (ps:@ st foveation) "none"))
+                            (:catch (e) (setf (ps:@ st foveation) "error")))
+                    l)))
+   (setf (ps:@ -x-w prototype) (ps:@ -x-l prototype)
+         (ps:@ -x-w chess3d-fov) t)
+   (ps:try (setf (ps:@ -x-w get-native-framebuffer-scale-factor) (ps:@ -x-l get-native-framebuffer-scale-factor))
+           (:catch (e)))
+   (ps:try (setf (ps:@ window -x-r-web-g-l-layer) -x-w)
+           (:catch (e))))
+ (when (and (ps:@ window -x-r-session) (ps:@ -x-r-session prototype request-reference-space)
+            (not (ps:@ -x-r-session prototype chess3d-r-s)))
+   (ps:var rrs (ps:@ -x-r-session prototype request-reference-space))
+   (setf (ps:@ -x-r-session prototype request-reference-space)
+         (lambda (type)
+           (let ((sess this) (args arguments))
+             (if (eql type "local")
+                 (ps:chain rrs (call sess "local-floor")
+                           (then (lambda (s) (rs-got s t))
+                                 (lambda ()
+                                   (setf floor false (ps:@ st floor) false)
+                                   (ps:chain rrs (apply sess args) (then (lambda (s) (rs-got s false)))))))
+                 (ps:chain rrs (apply sess args) (then (lambda (s) (rs-got s floor))))))))
+   (setf (ps:@ -x-r-session prototype chess3d-r-s) t))
+ (if (eql (ps:@ document ready-state) "loading")
+     (ps:chain document (add-event-listener "DOMContentLoaded" show-err))
+     (show-err))
+ ;; headset frame rate: whole seconds counted while a session stands, its first two skipped
+ (ps:var *fps* nil)
+ (ps:var was-x-r false)
+ (setf (ps:@ st fps) nil)
+ (defun show-fps (m)
+   (let ((e (ps:chain document (get-element-by-id "chess-3d-fps"))))
+     (when e
+       (if m
+           (setf (ps:@ e text-content) m (ps:@ e style display) "")
+           (setf (ps:@ e text-content) "" (ps:@ e style display) "none")))))
+ (defun show-fps-saved ()
+   (let ((m ""))
+     (ps:try (setf m (or (ps:chain session-storage (get-item "chess-3d-fps")) ""))
+             (:catch (e)))
+     (show-fps m)))
+ (if (eql (ps:@ document ready-state) "loading")
+     (ps:chain document (add-event-listener "DOMContentLoaded" show-fps-saved))
+     (show-fps-saved))
+ (defun fps-count (sess tt)
+   (when (or (not *fps*) (not (eql (ps:@ *fps* sess) sess)))
+     (setf *fps* (ps:create sess sess t0 tt sec nil n 0 counts (array))))
+   (let ((u (- tt (ps:@ *fps* t0) 2000)))
+     ;; an early return, so the test reads u<0 as the string's did (unless would emit u>=0)
+     (when (< u 0) (return-from fps-count))
+     (let ((s (floor (/ u 1000))))
+       (when (eql (ps:@ *fps* sec) nil)
+         (setf (ps:@ *fps* sec) s (ps:@ *fps* n) 0))
+       (unless (eql s (ps:@ *fps* sec))
+         (ps:chain *fps* counts (push (ps:@ *fps* n)))
+         (do ((k (+ (ps:@ *fps* sec) 1) (+ k 1))) ((>= k s))
+           (ps:chain *fps* counts (push 0)))
+         (setf (ps:@ *fps* sec) s (ps:@ *fps* n) 0))
+       (incf (ps:@ *fps* n)))))
+ (defun fps-end ()
+   (let ((f *fps*))
+     (setf *fps* nil)
+     (unless (or (not f) (< (ps:@ f counts length) 3))
+       (let ((c (ps:@ f counts)) (sum 0) (w -infinity))
+         (ps:chain c (for-each (lambda (x) (incf sum x) (when (< x w) (setf w x)))))
+         (let ((a (ps:chain -math (round (/ sum (ps:@ c length)))))
+               (ww (ps:chain -math (round w))))
+           (setf (ps:@ st fps) (ps:create avg a worst ww secs (ps:@ c length)))
+           (let ((m (+ "Headset frame rate: average " a ", worst second " ww ", over " (ps:@ c length)
+                       " s (" (if (is-table) "table-top" "park") ")")))
+             (ps:try (ps:chain session-storage (set-item "chess-3d-fps" m))
+                     (:catch (e)))
+             (show-fps m)))))))
+ (defun fps-tick ()
+   (let ((on (xr-on)))
+     (when (and was-x-r (not on)) (fps-end))
+     (setf was-x-r on)))
+ (defun xr-on ()
+   (let ((g (ps:@ window -g-w-l_-x-i-t-e)))
+     (if (and g (ps:@ g active)) t false)))
+ ))
+   ;; section 2: the piece state, the board from the page, reconcile and the slide
+   (cs-ps
+    '(progn
+ ;; per scene: the piece entries {n,k,c,out,ts,ps}, the Switch-held UI, the press in hand
+ (ps:var entries (array))
+ (ps:var *ui* nil)
+ (ps:var press nil)
+ (ps:var dragged false)
+ (ps:var pending-gone (array))
+ (ps:var *vs* nil)
+ (ps:var *pm* nil)
+ (ps:var *ps* nil)
+ (ps:var *pd* nil)
+ (ps:var *pw* nil)
+ (ps:var -p-cont nil)
+ (ps:var kept (array))
+ (ps:var anim-job nil)
+ (ps:var asked false)
+ (ps:var last-ply nil)
+ (setf (ps:@ st anim-ms) 0)
+ (defun ch-of (e)
+   (if e (if (eql (ps:@ e c) "w") (ps:@ e k) (ps:chain e k (to-lower-case))) "."))
+ (setf (ps:@ st pieces)
+       (lambda ()
+         (let ((s ""))
+           (dotimes (i 64) (setf s (+ s (ch-of (and *pm* (aref *pm* i))))))
+           s)))
+ (defun wanted ()
+   (let ((o (array)))
+     (dotimes (i 64) (ps:chain o (push ".")))
+     (ps:chain document (query-selector-all ".chess-board td[data-sq]")
+               (for-each (lambda (td)
+                           (let ((i (parse-int (ps:chain td (get-attribute "data-sq")) 10))
+                                 (k (or (ps:chain td (get-attribute "data-k")) ""))
+                                 (c (or (ps:chain td (get-attribute "data-c")) "")))
+                             (when (and (>= i 0) (< i 64) k c)
+                               (setf (aref o i) (if (eql c "w") (ps:chain k (to-upper-case)) (ps:chain k (to-lower-case)))))))))
+     (ps:chain o (join ""))))
+ (defun info ()
+   (let ((o (ps:create)))
+     (ps:chain document (query-selector-all ".chess-board td[data-sq]")
+               (for-each (lambda (td)
+                           (let ((i (parse-int (ps:chain td (get-attribute "data-sq")) 10))
+                                 (d (ps:chain td (get-attribute "data-dests"))))
+                             (setf (aref o i)
+                                   (ps:create dests (if d (ps:chain d (split " ") (filter -boolean) (map -number)) (array))
+                                              piece (if (ps:chain td (get-attribute "data-p")) t false)))))))
+     o))
+ (defun sq-x (i) (* (- (rem i 8) 3.5) *sq*))
+ (defun sq-y (i) (* (- (floor (/ i 8)) 3.5) *sq*))
+ (defun sq-at (x y)
+   (let ((f (floor (+ (/ x *sq*) 4))) (r (floor (+ (/ y *sq*) 4))))
+     (if (and (>= f 0) (< f 8) (>= r 0) (< r 8)) (+ (* r 8) f) nil)))
+ (defun vec (x y z) (ps:new (ps:chain -x3-d (-s-f-vec3f x y z))))
+ (defun col (r g b) (ps:new (ps:chain -x3-d (-s-f-color r g b))))
+ (defun place (e i) (setf (ps:@ e n translation) (vec (sq-x i) (sq-y i) 0)))
+ (defun set-sw (s on)
+   (let ((w (if on 0 -1)))
+     (unless (eql (ps:@ s which-choice) w) (setf (ps:@ s which-choice) w))))
+ (defun unhook (e)
+   (ps:try (let ((c (ps:@ -p-cont children)))
+             (do ((j (- (ps:@ c length) 1) (- j 1))) ((< j 0))
+               (when (eql (aref c j) (ps:@ e n))
+                 (ps:chain c (splice j 1))
+                 (break))))
+           (:catch (x) (rec x)))
+   (setf (ps:@ e out) t))
+ (defun take-out (e) (unhook e) (ps:chain kept (push e)))
+ (defun finish ()
+   (when anim-job
+     (let ((a anim-job))
+       (setf anim-job nil (ps:@ st anim) false)
+       (ps:chain a moves (for-each (lambda (m) (place (ps:@ m e) (ps:@ m to)))))
+       (ps:chain a gone (for-each (lambda (e) (if press (ps:chain pending-gone (push e)) (take-out e))))))))
+ (defun animate (moves gone ms)
+   (let ((job (ps:create moves moves gone gone)) (t0 nil))
+     (setf anim-job job (ps:@ st anim) t (ps:@ st anim-ms) ms)
+     (defun step (ts)
+       (when (eql anim-job job)
+         (when (eql t0 nil) (setf t0 ts))
+         (let ((u (min 1 (/ (- ts t0) ms))))
+           (ps:chain moves (for-each (lambda (m)
+                                       (let ((fx (sq-x (ps:@ m from))) (fy (sq-y (ps:@ m from)))
+                                             (tx (sq-x (ps:@ m to))) (ty (sq-y (ps:@ m to))))
+                                         (setf (ps:@ m e n translation)
+                                               (vec (+ fx (* (- tx fx) u)) (+ fy (* (- ty fy) u))
+                                                    (if (eql (ps:@ m e k) "N") (* 600 (sin (* pi u))) 0)))))))
+           (if (< u 1) (request-animation-frame step) (finish)))))
+     (request-animation-frame step)
+     (set-timeout (lambda () (when (eql anim-job job) (finish))) (+ ms 300))))
+ (defun reconcile (w may-anim)
+   (finish)
+   (let ((movers (array)) (needs (array)) (moves (array)))
+     (dotimes (i 64)
+       (let ((e (aref *pm* i)))
+         (unless (and e (eql (ch-of e) (aref w i)))
+           (when e
+             (ps:chain movers (push (ps:create e e from i)))
+             (setf (aref *pm* i) nil))
+           (unless (eql (aref w i) ".") (ps:chain needs (push i))))))
+     (setf needs (ps:chain needs
+                           (filter (lambda (tt)
+                                     (let ((best -1) (bd 1000000000))
+                                       (dotimes (j (ps:@ movers length))
+                                         (when (eql (ch-of (ps:@ (aref movers j) e)) (aref w tt))
+                                           (let* ((f (ps:@ (aref movers j) from))
+                                                  (d (+ (abs (- (rem f 8) (rem tt 8))) (abs (- (floor (/ f 8)) (floor (/ tt 8)))))))
+                                             (when (< d bd) (setf bd d best j)))))
+                                       (if (< best 0)
+                                           t
+                                           (let ((m (aref (ps:chain movers (splice best 1)) 0)))
+                                             (setf (aref *pm* tt) (ps:@ m e))
+                                             (ps:chain moves (push (ps:create e (ps:@ m e) from (ps:@ m from) to tt)))
+                                             false)))))))
+     (let* ((gone (ps:chain movers (map (lambda (m) (ps:@ m e)))))
+            (anim (and may-anim (>= (ps:@ moves length) 1) (<= (ps:@ moves length) 2)
+                       (not (and (ps:@ window match-media)
+                                 (ps:@ (ps:chain window (match-media "(prefers-reduced-motion: reduce)")) matches))))))
+       (unless anim
+         (ps:chain moves (for-each (lambda (m) (place (ps:@ m e) (ps:@ m to)))))
+         (ps:chain gone (for-each take-out)))
+       ;; a piece wanted and not moved there: one kept from earlier (taken, or undone), else a new one
+       (setf needs (ps:chain needs
+                             (filter (lambda (tt)
+                                       (let ((e nil))
+                                         (dotimes (j (ps:@ kept length))
+                                           (when (eql (ch-of (aref kept j)) (aref w tt))
+                                             (setf e (aref (ps:chain kept (splice j 1)) 0))
+                                             (break)))
+                                         (unless e
+                                           (let* ((q (aref w tt)) (kk (ps:chain q (to-upper-case))))
+                                             (setf e (build *ps* kk (if (eql q kk) "w" "b")))))
+                                         (if (not e)
+                                             t
+                                             (progn
+                                               (place e tt)
+                                               (ps:try (ps:chain -p-cont children (push (ps:@ e n)))
+                                                       (:catch (x) (rec x)))
+                                               (setf (ps:@ e out) false (aref *pm* tt) e)
+                                               false)))))))
+       (when anim
+         (let* ((tbp (ps:chain document (query-selector "table.chess-board")))
+                (own (and tbp (eql (parse-int (ps:chain tbp (get-attribute "data-ply")) 10) (ps:@ window chess-own-ply)))))
+           (animate moves gone (if own 400 1500))))
+       (setf (ps:@ st unbuilt) (ps:@ needs length)))))
+ ))
+   ;; section 3: the pieces built from the mesh files, the probes, a move from the board, the drag
+   (cs-ps
+    '(progn
+ ;; public-18: the page builds the pieces.  The size heading's data-pieces holds the addresses of
+ ;; the fine and the coarse meshes (cs-piece-json: per kind, its groups' points, normals and
+ ;; triangles, White's way, at park size), data-detail which one; fetched once 3D is shown, then
+ ;; every piece is made here, with nodes of its own (X_ITE's pointer sensors do not answer for a
+ ;; USE of another piece's geometry), Black's turned half a turn.  The pool keeps taken and undone
+ ;; pieces, so nothing asks the server for the scene again
+ (ps:var *mesh* (ps:create))
+ (ps:var *pmesh* nil)
+ (setf (ps:@ st meshes) "" (ps:@ st built) 0 (ps:@ st unbuilt) 0)
+ (defun piece-src ()
+   (let ((h (ps:chain document (get-element-by-id "chess-3d-size"))))
+     (if (not h)
+         nil
+         (let ((a (ps:chain (or (ps:chain h (get-attribute "data-pieces")) "") (split " ") (filter -boolean))))
+           (if (not (eql (ps:@ a length) 2))
+               nil
+               (let ((d (if (eql (ps:chain h (get-attribute "data-detail")) "coarse") 1 0)))
+                 (ps:create detail (if d "coarse" "fine") url (aref a d))))))))
+ (defun meshes (src)
+   (let ((m (aref *mesh* (ps:@ src url))))
+     (cond ((and m (ps:@ m j)) m)
+           ((and m (or (ps:@ m asking) (< (- (ps:chain -date (now)) (ps:@ m failed)) 10000))) nil)
+           (t
+            (setf m (setf (aref *mesh* (ps:@ src url)) (ps:create asking t failed 0 j nil kinds (ps:create)))
+                  (ps:@ st meshes) (+ "asked " (ps:@ src detail)))
+            (ps:chain (fetch (ps:@ src url) (ps:create credentials "same-origin"))
+                      (then (lambda (r)
+                              (unless (ps:@ r ok)
+                                (throw (ps:new (-error (+ "3D pieces: " (ps:@ r status) " for " (ps:@ src detail))))))
+                              (ps:chain r (json))))
+                      (then (lambda (j)
+                              (setf (ps:@ m j) j (ps:@ m asking) false (ps:@ st meshes) (+ "loaded " (ps:@ src detail)))
+                              (set-timeout tick 0))
+                            (lambda (e)
+                              (setf (ps:@ m asking) false (ps:@ m failed) (ps:chain -date (now))
+                                    (ps:@ st meshes) (+ "failed " (ps:@ src detail)))
+                              (rec e))))
+            nil))))
+ (defun kind-data (m k)
+   (defun v3 (a f)
+     (let ((o (ps:new (ps:chain -x3-d (-m-f-vec3f)))))
+       (do ((i 0 (+ i 3))) ((not (< (+ i 2) (ps:@ a length))))
+         (ps:chain o (push (ps:new (ps:chain -x3-d (-s-f-vec3f (* (aref a i) f) (* (aref a (+ i 1)) f) (* (aref a (+ i 2)) f)))))))
+       o))
+   (defun ix (a)
+     (let ((o (ps:new (ps:chain -x3-d (-m-f-int32)))))
+       (dotimes (i (ps:@ a length)) (ps:chain o (push (aref a i))))
+       o))
+   ;; t: each vertex's (u v), kept for the pieces' textures (public-24 binds them)
+   (defun mesh (g sh)
+     (ps:create name (ps:@ g name) pivot (or (ps:@ g pivot) (array 0 0 0)) shade sh
+                "P" (v3 (ps:@ g p) 1) "N" (v3 (ps:@ g n) 0.01) "I" (ix (ps:@ g i)) "t" (or (aref g "t") nil)))
+   (if (aref (ps:@ m kinds) k)
+       (aref (ps:@ m kinds) k)
+       (let ((s (and (ps:@ m j) (ps:@ m j kinds) (aref (ps:@ m j kinds) k))))
+         (if (not s)
+             nil
+             (let ((kk (ps:create groups (ps:chain s groups (map (lambda (g) (mesh g 1))))
+                                  shaded (ps:chain (or (ps:@ s shaded) (array)) (map (lambda (g) (mesh g (ps:@ g shade))))))))
+               (setf (aref (ps:@ m kinds) k) kk)
+               kk)))))
+ (defun build (scene k c)
+   (let ((m *pmesh*) (kk nil) (rgb nil) (n nil))
+     (defun shp (g)
+                   (let ((s (ps:chain scene (create-node "Shape"))) (a (ps:chain scene (create-node "Appearance")))
+                         (mm (ps:chain scene (create-node "Material")))
+                         (tt (ps:chain scene (create-node "IndexedTriangleSet")))
+                         (co (ps:chain scene (create-node "Coordinate"))) (no (ps:chain scene (create-node "Normal"))))
+                     (setf (ps:@ mm diffuse-color) (col (* (aref rgb 0) (ps:@ g shade)) (* (aref rgb 1) (ps:@ g shade)) (* (aref rgb 2) (ps:@ g shade)))
+                           (ps:@ a material) mm
+                           (ps:@ co point) (ps:@ g -p) (ps:@ no vector) (ps:@ g -n)
+                           (ps:@ tt solid) false (ps:@ tt normal-per-vertex) t (ps:@ tt index) (ps:@ g -i)
+                           (ps:@ tt coord) co (ps:@ tt normal) no
+                           (ps:@ s appearance) a (ps:@ s geometry) tt)
+                     s))
+     (when (and m scene)
+       (setf kk (kind-data m k)))
+     (if (not kk)
+         nil
+         (progn
+                 (setf rgb (or (and (ps:@ m j colors) (aref (ps:@ m j colors) c)) (array 0.7 0.7 0.7))
+                       n (ps:chain scene (create-node "Transform")))
+                 (when (eql c "b") (setf (ps:@ n rotation) (ps:new (ps:chain -x3-d (-s-f-rotation 0 0 1 pi)))))
+                 (ps:chain kk groups
+                           (for-each (lambda (g i)
+                                       (if (eql i 0)
+                                           (ps:chain n children (push (shp g)))
+                                           ;; a movable part, in a Transform at its pivot, named by a MetadataString
+                                           (let ((tf (ps:chain scene (create-node "Transform")))
+                                                 (md (ps:chain scene (create-node "MetadataString"))))
+                                             (setf (ps:@ tf translation) (vec (aref (ps:@ g pivot) 0) (aref (ps:@ g pivot) 1) (aref (ps:@ g pivot) 2))
+                                                   (ps:@ md name) "part"
+                                                   (ps:@ md value) (ps:new (ps:chain -x3-d (-m-f-string (-string (ps:@ g name)))))
+                                                   (ps:@ tf metadata) md)
+                                             (ps:chain tf children (push (shp g)))
+                                             (ps:chain n children (push tf)))))))
+                 (ps:chain kk shaded (for-each (lambda (g) (ps:chain n children (push (shp g))))))
+                 (let ((e (ps:create n n k k c c out t
+                                     ts (ps:chain scene (create-node "TouchSensor"))
+                                     ps (ps:chain scene (create-node "PlaneSensor"))
+                                     en false pen false)))
+                   (ps:try (setf (ps:@ e ps auto-offset) false) (:catch (x)))
+                   (setf (ps:@ e ts enabled) false (ps:@ e ps enabled) false)
+                   (ps:chain n children (push (ps:@ e ts)))
+                   (ps:chain n children (push (ps:@ e ps)))
+                   (wire e cb hov)
+                   (ps:chain entries (push e))
+                   (incf (ps:@ st built))
+                   e)))))
+ (defun cb (node field fn) (ps:chain node (add-field-callback *key* field fn)))
+ (defun hov (ts kind f)
+   (cb ts "isOver" (lambda (o)
+                     (let ((q (f)))
+                       (if o
+                           (setf (ps:@ st hover) (ps:create kind kind sq q))
+                           (when (and (ps:@ st hover) (eql (ps:@ st hover kind) kind) (eql (ps:@ st hover sq) q))
+                             (setf (ps:@ st hover) nil)))))))
+ (defun nobody ()
+   (setf *pm* (array))
+   (dotimes (i 64) (ps:chain *pm* (push nil))))
+ ;; for probes: the piece node on square i, and its Shapes' (u v) lists in the order built
+ (setf (ps:@ st node) (lambda (i) (let ((e (and *pm* (aref *pm* i)))) (if e (ps:@ e n) nil))))
+ (setf (ps:@ st uv-of)
+       (lambda (i)
+         (let ((e (and *pm* (aref *pm* i))))
+           (if (or (not e) (not *pmesh*))
+               nil
+               (let ((kk (kind-data *pmesh* (ps:@ e k))))
+                 (if kk
+                     (ps:chain kk groups (map (lambda (g) (aref g "t")))
+                               (concat (ps:chain kk shaded (map (lambda (g) (aref g "t"))))))
+                     nil))))))
+ ;; public-24, for the pieces' textures: the piece's side ('w' or 'b'), and each Shape's shade in
+ ;; the same order (1 for a group, a cut's own shade), from the build itself, not from a material
+ ;; the check cue may have tinted
+ (setf (ps:@ st side-of) (lambda (i) (let ((e (and *pm* (aref *pm* i)))) (if e (ps:@ e c) nil))))
+ (setf (ps:@ st shade-of)
+       (lambda (i)
+         (let ((e (and *pm* (aref *pm* i))))
+           (if (or (not e) (not *pmesh*))
+               nil
+               (let ((kk (kind-data *pmesh* (ps:@ e k))))
+                 (if kk
+                     (ps:chain kk groups (map (lambda () 1))
+                               (concat (ps:chain kk shaded (map (lambda (g) (or (ps:@ g shade) 1))))))
+                     nil))))))
+ (defun go (f tt)
+   (let ((bs (ps:chain document (query-selector-all ".chess-moves button"))) (b nil))
+     (dotimes (i (ps:@ bs length))
+       (when (eql (ps:chain (aref bs i) (get-attribute "data-mv")) (+ f "-" tt))
+         (setf b (aref bs i))
+         (break)))
+     (if (not b)
+         false
+         (progn
+           (ps:chain document (query-selector-all ".chess-board td[data-dests]")
+                     (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
+           (setf (ps:@ st selected) nil (ps:@ st hover) nil)
+           (refresh)
+           (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+             (setf (ps:@ window chess-own-ply)
+                   (+ (if tb (parse-int (ps:chain tb (get-attribute "data-ply")) 10) -na-n) 1)))
+           (ps:chain b (click))
+           (set-timeout tick 0)
+           t))))
+ (defun select (i) (setf (ps:@ st selected) i) (refresh))
+ (defun drag-at (x y)
+   (let ((p press))
+     (setf (ps:@ p moved) t dragged t)
+     (let ((over (sq-at x y)))
+       (setf (ps:@ p last) over
+             (ps:@ st drag) (ps:create from (ps:@ p from) over over)
+             (ps:@ *ui* ghost tf translation) (vec x y 150))
+       (let ((gi (aref (ps:@ *ui* ghost idx) (ch-of (ps:@ p e)))))
+         (unless (eql gi undefined)
+           (unless (eql (ps:@ *ui* ghost sw which-choice) gi) (setf (ps:@ *ui* ghost sw which-choice) gi))
+           (setf (ps:@ st ghost) t)))
+       (if (eql over nil)
+           (set-sw (ps:@ *ui* lit sw) false)
+           (let* ((inf (info))
+                  (ok (and (not (eql over (ps:@ p from))) (aref inf (ps:@ p from))
+                           (>= (ps:chain (aref inf (ps:@ p from)) dests (index-of over)) 0)))
+                  (c (if ok (col 0.2 1 0.2) (col 1 0.15 0.1))))
+             (setf (ps:@ *ui* lit mat diffuse-color) c (ps:@ *ui* lit mat emissive-color) c
+                   (ps:@ *ui* lit tf translation) (vec (sq-x over) (sq-y over) 28))
+             (set-sw (ps:@ *ui* lit sw) t))))))
+ (defun end-drag ()
+   (when *ui*
+     (unless (eql (ps:@ *ui* ghost sw which-choice) -1) (setf (ps:@ *ui* ghost sw which-choice) -1))
+     (set-sw (ps:@ *ui* lit sw) false))
+   (setf (ps:@ st ghost) false (ps:@ st drag) nil))
+ (defun wire (e cb hov)
+   (defun sq-of () (if (and *pm* (not (ps:@ e out))) (ps:chain *pm* (index-of e)) -1))
+   (hov (ps:@ e ts) "piece" sq-of)
+   (cb (ps:@ e ps) "isActive"
+       (lambda (a)
+         (if a
+             (let ((i (sq-of)))
+               ;; if (i<0) as the string had it: unless would emit i>=0
+               (if (< i 0)
+                   nil
+                   (setf press (ps:create e e from i x (sq-x i) y (sq-y i) moved false t0 nil last nil)
+                         dragged false)))
+             (let ((p press))
+               (setf press nil)
+               (end-drag)
+               (ps:chain pending-gone (for-each take-out))
+               (setf pending-gone (array))
+               (when (and p (ps:@ p moved))
+                 (set-timeout (lambda () (setf dragged false)) 100)
+                 (let ((inf (info)) (d (ps:@ p last)))
+                   (when (and (not (eql d nil)) (not (eql d (ps:@ p from))) (aref inf (ps:@ p from))
+                              (>= (ps:chain (aref inf (ps:@ p from)) dests (index-of d)) 0))
+                     (go (ps:@ p from) d))))))))
+   (cb (ps:@ e ps) "trackPoint_changed"
+       (lambda (tt)
+         (when (and press (eql (ps:@ press e) e))
+           (let ((ee (eye)))
+             (when ee
+               (block track
+                 (unless (ps:@ press moved)
+                   (unless (ps:@ press t0)
+                     (setf (ps:@ press t0) (ps:create x (ps:@ tt x) y (ps:@ tt y)))
+                     (return-from track))
+                   (let ((mx (- (ps:@ tt x) (ps:@ press t0 x))) (my (- (ps:@ tt y) (ps:@ press t0 y))))
+                     (when (<= (+ (* mx mx) (* my my)) (* 100 100)) (return-from track))))
+                 (let ((px (+ (ps:@ press x) (ps:@ tt x))) (py (+ (ps:@ press y) (ps:@ tt y))) (pz (ps:@ tt z)))
+                   ;; an early return, so a NaN depth still drags as the string's did
+                   (when (<= (- (ps:@ ee z) pz) 0.000001) (return-from track))
+                   (let ((s (/ (ps:@ ee z) (- (ps:@ ee z) pz))))
+                     (drag-at (+ (ps:@ ee x) (* (- px (ps:@ ee x)) s)) (+ (ps:@ ee y) (* (- py (ps:@ ee y)) s)))))))))))
+   (cb (ps:@ e ps) "translation_changed"
+       (lambda (p)
+         (when (and press (eql (ps:@ press e) e) (not (eye)))
+           (unless (and (not (ps:@ press moved)) (<= (+ (* (ps:@ p x) (ps:@ p x)) (* (ps:@ p y) (ps:@ p y))) (* 100 100)))
+             (drag-at (+ (ps:@ press x) (ps:@ p x)) (+ (ps:@ press y) (ps:@ p y)))))))
+   (cb (ps:@ e ts) "touchTime"
+       (lambda ()
+         (unless dragged
+           (let ((i (sq-of)))
+             (when (>= i 0)
+               (let ((inf (info)))
+                 (when (and (aref inf i) (ps:@ (aref inf i) dests length))
+                   (select i)))))))))
+ ))
+   ;; section 4: setup: the pads, the markers, the ghost, the handle, the aim marker, the ring and the sky panel
+   (cs-ps
+    '(progn
+ (defun setup (scene cont)
+   (defun mk (n) (ps:chain scene (create-node n)))
+   (defun tf (x y z) (let ((tq (mk "Transform"))) (setf (ps:@ tq translation) (vec x y z)) tq))
+   (defun shape (w l h rgb tr)
+     (let ((s (mk "Shape")) (a (mk "Appearance")) (m (mk "Material")) (b (mk "Box")))
+       (setf (ps:@ m diffuse-color) (col (aref rgb 0) (aref rgb 1) (aref rgb 2))
+             (ps:@ m emissive-color) (col (aref rgb 0) (aref rgb 1) (aref rgb 2))
+             (ps:@ m transparency) tr
+             (ps:@ a material) m (ps:@ b size) (vec w l h) (ps:@ s appearance) a (ps:@ s geometry) b)
+       s))
+   (defun sw (child)
+     (let ((s (mk "Switch")))
+       (setf (ps:@ s which-choice) -1)
+       (ps:chain s children (push child))
+       (ps:chain cont children (push s))
+       s))
+   (setf *ui* (ps:create markers (array) pads (array)))
+   ;; headset: the teleport marker and the comfort ring, root Transforms in the scene's own frame (metres)
+   (ps:try
+    (let ((at (mk "Transform")) (asw (mk "Switch")) (as (mk "Shape")) (aa (mk "Appearance"))
+          (am (mk "Material")) (ab (mk "Box")))
+      (setf (ps:@ asw which-choice) -1
+            (ps:@ am diffuse-color) (col 0.55 0.8 1) (ps:@ am emissive-color) (col 0.3 0.5 0.7)
+            (ps:@ aa material) am (ps:@ ab size) (vec 0.5 0.02 0.5) (ps:@ as appearance) aa (ps:@ as geometry) ab)
+      (ps:chain asw children (push as))
+      (ps:chain at children (push asw))
+      (ps:chain scene root-nodes (push at))
+      (setf (ps:@ *ui* aim) (ps:create sw asw tf at)))
+    (:catch (x) (rec x)))
+   (ps:try
+    (let ((rt (mk "Transform")) (rsw (mk "Switch")) (rsh (mk "Shape")) (ra (mk "Appearance")) (rm (mk "Material"))
+          (rf (mk "IndexedFaceSet")) (rc (mk "Coordinate"))
+          (*rp* (ps:new (ps:chain -x3-d (-m-f-vec3f)))) (*ri* (ps:new (ps:chain -x3-d (-m-f-int32)))) (*rn* 24))
+      (setf (ps:@ rsw which-choice) -1 (ps:@ rm diffuse-color) (col 0 0 0) (ps:@ ra material) rm)
+      (dotimes (q *rn*)
+        (let* ((an (/ (* 2 pi q) *rn*)) (ca (cos an)) (sa (sin an)))
+          (ps:chain *rp* (push (vec (* 0.45 ca) (* 0.45 sa) -0.5)))
+          (ps:chain *rp* (push (vec (* 2 ca) (* 2 sa) -0.5)))))
+      (dotimes (q *rn*)
+        (let ((q1 (rem (+ q 1) *rn*)))
+          (ps:chain (array (* 2 q) (+ (* 2 q) 1) (+ (* 2 q1) 1) (* 2 q1) -1)
+                    (for-each (lambda (n) (ps:chain *ri* (push n)))))))
+      (setf (ps:@ rc point) *rp* (ps:@ rf coord) rc (ps:@ rf coord-index) *ri* (ps:@ rf solid) false
+            (ps:@ rsh appearance) ra (ps:@ rsh geometry) rf)
+      (ps:chain rsw children (push rsh))
+      (ps:chain rt children (push rsw))
+      (ps:chain scene root-nodes (push rt))
+      (setf (ps:@ *ui* ring) (ps:create sw rsw tf rt)))
+    (:catch (x) (rec x)))
+   ;; public-22: the in-world sky panel, a root Transform in metres like the ring.  Its tiles come from
+   ;; the page's own menu tiles (keys in the sprite's order, the sprite's address): one quad a sky, its
+   ;; texture coordinates the sky's slice of the strip, each with its own TouchSensor; a blue frame
+   ;; behind the chosen one; a Loading line above.  The passthrough choice is not on it
+   (ps:try
+    (let ((keys (array)) (src ""))
+      (ps:chain document (query-selector-all ".chess-tiles button[data-pick-value]")
+                (for-each (lambda (b)
+                            (let ((bg (or (ps:@ b style background-image) "")))
+                              (when (>= (ps:chain bg (index-of "url(")) 0)
+                                (ps:chain keys (push (ps:chain b (get-attribute "data-pick-value"))))
+                                (unless src
+                                  (let ((mm (ps:chain bg (match (ps:regex "url[(]['\"]?([^'\")]+)")))))
+                                    (when mm (setf src (aref mm 1))))))))))
+      (let* ((pt (mk "Transform")) (psw (mk "Switch")) (pg (mk "Transform")) (tex (mk "ImageTexture"))
+             (*n* (ps:@ keys length)) (*cols* 4) (*tw* 0.16) (*th* 0.1) (*g* 0.02))
+        (setf (ps:@ psw which-choice) -1 (ps:@ tex url) (ps:new (ps:chain -x3-d (-m-f-string src)))
+              (ps:@ tex repeat-s) false (ps:@ tex repeat-t) false)
+        (let* ((rows (ps:chain -math (ceil (/ *n* *cols*))))
+               (*w* (+ (* *cols* *tw*) (* (- *cols* 1) *g*)))
+               (*h* (+ (* rows *th*) (* (- rows 1) *g*)))
+               (tiles (array))
+               (frame (tf 0 0 -0.004)) (fs (mk "Shape")) (fa (mk "Appearance")) (fm (mk "Material")) (fb (mk "Box")))
+          (setf (ps:@ fm diffuse-color) (col 0.15 0.39 0.92) (ps:@ fm emissive-color) (col 0.15 0.39 0.92)
+                (ps:@ fa material) fm (ps:@ fb size) (vec (+ *tw* 0.016) (+ *th* 0.016) 0.002)
+                (ps:@ fs appearance) fa (ps:@ fs geometry) fb)
+          (ps:chain frame children (push fs))
+          (ps:chain pg children (push frame))
+          (let ((back (tf 0 0 -0.008)) (bs (mk "Shape")) (ba (mk "Appearance")) (bm (mk "Material")) (bb (mk "Box")))
+            (setf (ps:@ bm diffuse-color) (col 0.07 0.09 0.12) (ps:@ bm emissive-color) (col 0.07 0.09 0.12)
+                  (ps:@ bm transparency) 0.15 (ps:@ ba material) bm (ps:@ bb size) (vec (+ *w* 0.06) (+ *h* 0.1) 0.004)
+                  (ps:@ bs appearance) ba (ps:@ bs geometry) bb)
+            (ps:chain back children (push bs))
+            (ps:chain pg children (push back)))
+          (ps:chain keys
+                    (for-each
+                     (lambda (k i)
+                       (let* ((c (rem i *cols*)) (r (floor (/ i *cols*)))
+                              (x (+ (/ (- *w*) 2) (/ *tw* 2) (* c (+ *tw* *g*))))
+                              (y (- (/ *h* 2) (/ *th* 2) (* r (+ *th* *g*))))
+                              (tq (tf x y 0)) (sh (mk "Shape")) (ap (mk "Appearance")) (um (mk "UnlitMaterial"))
+                              (fs2 (mk "IndexedFaceSet")) (co (mk "Coordinate")) (tc (mk "TextureCoordinate"))
+                              (ts (mk "TouchSensor")))
+                         (setf (ps:@ co point) (ps:new (ps:chain -x3-d (-m-f-vec3f (vec (/ (- *tw*) 2) (/ (- *th*) 2) 0)
+                                                                                 (vec (/ *tw* 2) (/ (- *th*) 2) 0)
+                                                                                 (vec (/ *tw* 2) (/ *th* 2) 0)
+                                                                                 (vec (/ (- *tw*) 2) (/ *th* 2) 0))))
+                               (ps:@ tc point) (ps:new (ps:chain -x3-d (-m-f-vec2f (ps:new (ps:chain -x3-d (-s-f-vec2f (/ i *n*) 0)))
+                                                                                 (ps:new (ps:chain -x3-d (-s-f-vec2f (/ (+ i 1) *n*) 0)))
+                                                                                 (ps:new (ps:chain -x3-d (-s-f-vec2f (/ (+ i 1) *n*) 1)))
+                                                                                 (ps:new (ps:chain -x3-d (-s-f-vec2f (/ i *n*) 1))))))
+                               (ps:@ fs2 coord) co (ps:@ fs2 tex-coord) tc
+                               (ps:@ fs2 coord-index) (ps:new (ps:chain -x3-d (-m-f-int32 0 1 2 3 -1)))
+                               (ps:@ fs2 solid) false (ps:@ um emissive-color) (col 1 1 1)
+                               (ps:@ ap material) um (ps:@ ap texture) tex (ps:@ sh appearance) ap (ps:@ sh geometry) fs2)
+                         (ps:chain tq children (push sh))
+                         (ps:chain tq children (push ts))
+                         (ps:chain pg children (push tq))
+                         (cb ts "touchTime" (lambda () (panel-pick k)))
+                         (ps:chain tiles (push (ps:create key k x x y y)))))))
+          ;; public-22b: the Loading line is made later (panelCue): X_ITE knows Text and FontStyle only once
+          ;; its Text component has loaded, and a scene built before that threw here, losing the panel
+          (let ((cue (tf 0 (+ (/ *h* 2) 0.05) 0)))
+            (ps:chain pg children (push cue))
+            (ps:chain psw children (push pg))
+            (ps:chain pt children (push psw))
+            (ps:chain scene root-nodes (push pt))
+            (setf (ps:@ *ui* panel) (ps:create sw psw tf pt tiles tiles frame frame cue nil cue-tf cue
+                                               scene scene on false waiting nil)
+                  (ps:@ st panel-tiles) *n*)))))
+    (:catch (x) (rec x)))
+   (dotimes (d 64)
+     ((lambda (d)
+        (let ((pt (tf (sq-x d) (sq-y d) 3)) (pts (mk "TouchSensor")) (pb (mk "Shape")) (pa (mk "Appearance"))
+              (pm (mk "Material")) (bx (mk "Box")))
+          (setf (ps:@ pm transparency) 1 (ps:@ pa material) pm (ps:@ bx size) (vec 590 590 6)
+                (ps:@ pb appearance) pa (ps:@ pb geometry) bx (ps:@ pts enabled) false)
+          (ps:chain pt children (push pts))
+          (ps:chain pt children (push pb))
+          (let ((psw (sw pt)))
+            (cb pts "touchTime"
+                (lambda ()
+                  (cond (dragged nil)
+                        ((and (not (eql (ps:@ st selected) nil)) (>= (ps:chain st markers (index-of d)) 0))
+                         (go (ps:@ st selected) d))
+                        (t (let ((inf (info)))
+                             (when (and (aref inf d) (ps:@ (aref inf d) dests length)) (select d)))))))
+            (hov pts "square" (lambda () d))
+            (ps:chain *ui* pads (push (ps:create ts pts sw psw on false)))))
+        (let ((tq (tf (sq-x d) (sq-y d) 0)) (ts (mk "TouchSensor")))
+          (let ((low (tf 0 0 15)))
+            (ps:chain low children (push (shape 480 480 20 (array 0.1 0.8 0.2) 0)))
+            (let ((post (tf 0 0 750)))
+              (ps:chain post children (push (shape 60 60 1500 (array 0.1 0.8 0.2) 0.4)))
+              (ps:chain tq children (push ts))
+              (ps:chain tq children (push low))
+              (ps:chain tq children (push post))))
+          (cb ts "touchTime" (lambda ()
+                               (when (and (not (eql (ps:@ st selected) nil)) (>= (ps:chain st markers (index-of d)) 0))
+                                 (go (ps:@ st selected) d))))
+          (hov ts "marker" (lambda () d))
+          (ps:chain *ui* markers (push (ps:create sw (sw tq) on false)))))
+      d))
+   (let ((y (tf 0 0 12)))
+     (ps:chain y children (push (shape 560 560 20 (array 1 0.9 0.1) 0)))
+     (setf (ps:@ *ui* yellow) (ps:create sw (sw y) tf y at nil)))
+   (let ((ls (shape 580 580 12 (array 0.2 1 0.2) 0.15)) (l (tf 0 0 28)))
+     (ps:chain l children (push ls))
+     (setf (ps:@ *ui* lit) (ps:create sw (sw l) tf l mat (ps:@ ls appearance material))))
+   (let ((g (tf 0 0 150)) (gs (mk "Switch")))
+     (setf (ps:@ gs which-choice) -1)
+     (ps:chain g children (push gs))
+     (ps:chain cont children (push g))
+     (setf (ps:@ *ui* ghost) (ps:create sw gs tf g idx (ps:create) n 0)
+           (ps:@ st ghost-kinds) 0))
+   ;; the table-top handle along the viewer's near edge, shown only in a table-top session
+   (let* ((tb0 (ps:chain document (query-selector ".chess-board")))
+          (side (if (and tb0 (eql (ps:chain tb0 (get-attribute "data-side")) "black")) -1 1))
+          (ht (tf 0 (* side -2850) 75)) (hts (mk "TouchSensor")) (hs (shape 4800 300 150 (array 0.45 0.45 0.45) 0)))
+     (setf (ps:@ hts enabled) false)
+     (ps:chain ht children (push hts))
+     (ps:chain ht children (push hs))
+     (setf (ps:@ *ui* handle) (ps:create sw (sw ht) ts hts mat (ps:@ hs appearance material) on false))
+     (cb hts "isOver" (lambda (o)
+                        (let ((c (if o 0.8 0.45)))
+                          (setf (ps:@ *ui* handle mat diffuse-color) (col c c c)
+                                (ps:@ *ui* handle mat emissive-color) (col c c c))
+                          (if o
+                              (setf (ps:@ st hover) (ps:create kind "handle" sq nil))
+                              (when (and (ps:@ st hover) (eql (ps:@ st hover kind) "handle"))
+                                (setf (ps:@ st hover) nil))))))
+     (cb hts "isActive" (lambda (a)
+                          (if a
+                              (setf held (ps:create last nil) (ps:@ st handle) t)
+                              (progn
+                                (setf held nil (ps:@ st handle) false)
+                                (ps:try
+                                 (let* ((v (vp))
+                                        (w (ps:@ (ps:chain v browser current-scene (get-named-node (ps:@ v opts world-def))) translation)))
+                                   (setf (ps:@ v opts xr-translation) (array (ps:@ w x) (ps:@ w y) (ps:@ w z))))
+                                 (:catch (x) (rec x)))))))
+     nil))))
+   ;; section 5: the ghosts, refresh, the viewpoint, pieceTick, the console log and diagnostics, navTick, the seat
+   (cs-ps
+    '(progn
+ ;; a translucent copy of a piece node: Transforms and Groups become Transforms, Shapes share
+ ;; their geometry with a new half-transparent Material; sensors and anything else are skipped
+ (defun copy-node (scene n root)
+   (let ((ty ""))
+     (ps:try (setf ty (ps:chain n (get-node-type-name)))
+             (:catch (x) (return-from copy-node nil)))
+     (when (or (eql ty "Transform") (eql ty "Group"))
+       (let ((o (ps:chain scene (create-node "Transform"))))
+         (when (eql ty "Transform")
+           (let ((a (ps:@ n translation)) (r (ps:@ n rotation)) (s (ps:@ n scale)) (c (ps:@ n center)))
+             (unless root (setf (ps:@ o translation) (vec (ps:@ a x) (ps:@ a y) (ps:@ a z))))
+             (setf (ps:@ o rotation) (ps:new (ps:chain -x3-d (-s-f-rotation (ps:@ r x) (ps:@ r y) (ps:@ r z) (ps:@ r angle))))
+                   (ps:@ o scale) (vec (ps:@ s x) (ps:@ s y) (ps:@ s z))
+                   (ps:@ o center) (vec (ps:@ c x) (ps:@ c y) (ps:@ c z)))))
+         (let ((ch (ps:@ n children)))
+           (dotimes (i (ps:@ ch length))
+             (let ((k (copy-node scene (aref ch i) false)))
+               (when k (ps:chain o children (push k))))))
+         (return-from copy-node o)))
+     (when (eql ty "Shape")
+       (let ((sh (ps:chain scene (create-node "Shape"))) (ap (ps:chain scene (create-node "Appearance")))
+             (m (ps:chain scene (create-node "Material"))) (dc nil))
+         (ps:try (setf dc (ps:@ n appearance material diffuse-color)) (:catch (x)))
+         (when dc (setf (ps:@ m diffuse-color) (col (ps:@ dc r) (ps:@ dc g) (ps:@ dc b))))
+         (setf (ps:@ m transparency) 0.5 (ps:@ ap material) m (ps:@ sh appearance) ap (ps:@ sh geometry) (ps:@ n geometry))
+         (return-from copy-node sh)))
+     nil))
+ (defun ghosts (scene)
+   (when (or (not *ui*) press) (return-from ghosts))
+   (let ((*g* (ps:@ *ui* ghost)))
+     (ps:chain entries
+               (for-each (lambda (e)
+                           (when (ps:@ e k)
+                             (let ((k (ch-of e)))
+                               (when (eql (aref (ps:@ *g* idx) k) undefined)
+                                 (let ((o (copy-node scene (ps:@ e n) t)))
+                                   (when o
+                                     (setf (aref (ps:@ *g* idx) k) (ps:@ *g* n))
+                                     (incf (ps:@ *g* n))
+                                     (ps:chain *g* sw children (push o))))))))))
+     (setf (ps:@ st ghost-kinds) (ps:@ *g* n))))
+ (defun refresh ()
+   (when (or (not *ui*) (not *pm*)) (return-from refresh))
+   (let* ((inf (info)) (act (xr-on)) (prox (array)) (mks (array)) (tt (and act (is-table))))
+     (unless (eql (ps:@ *ui* handle on) tt)
+       (set-sw (ps:@ *ui* handle sw) tt)
+       (setf (ps:@ *ui* handle ts enabled) tt (ps:@ *ui* handle on) tt))
+     (when (and (not tt) held) (setf held nil (ps:@ st handle) false))
+     (when (and (not (eql (ps:@ st selected) nil))
+                (not (and (aref inf (ps:@ st selected)) (ps:@ (aref inf (ps:@ st selected)) dests length))))
+       (setf (ps:@ st selected) nil))
+     (ps:chain entries
+               (for-each (lambda (e)
+                           (let* ((i (if (ps:@ e out) -1 (ps:chain *pm* (index-of e))))
+                                  (on (and (>= i 0) (if (aref inf i) t false) (> (ps:@ (aref inf i) dests length) 0)))
+                                  (pon (and on (not act))))
+                             (unless (eql (ps:@ e en) on)
+                               (setf (ps:@ e ts enabled) on (ps:@ e en) on))
+                             (when (and (not (eql (ps:@ e pen) pon)) (not (and press (eql (ps:@ press e) e))))
+                               (setf (ps:@ e ps enabled) pon (ps:@ e pen) pon))
+                             (when on (ps:chain prox (push i)))))))
+     (setf (ps:@ st proxies) (ps:chain prox (sort (lambda (a b) (- a b)))))
+     (let ((ds (if (not (eql (ps:@ st selected) nil)) (ps:@ (aref inf (ps:@ st selected)) dests) (array))))
+       (dotimes (d 64)
+         (let ((on (>= (ps:chain ds (index-of d)) 0)))
+           (unless (eql (ps:@ (aref (ps:@ *ui* markers) d) on) on)
+             (set-sw (ps:@ (aref (ps:@ *ui* markers) d) sw) on)
+             (setf (ps:@ (aref (ps:@ *ui* markers) d) on) on))
+           (when on (ps:chain mks (push d))))))
+     (setf (ps:@ st markers) mks)
+     (let ((pads (array)))
+       (dotimes (d 64)
+         (let ((po (or (and (if (aref inf d) t false) (> (ps:@ (aref inf d) dests length) 0))
+                       (>= (ps:chain mks (index-of d)) 0))))
+           (unless (eql (ps:@ (aref (ps:@ *ui* pads) d) on) po)
+             (set-sw (ps:@ (aref (ps:@ *ui* pads) d) sw) po)
+             (setf (ps:@ (aref (ps:@ *ui* pads) d) ts enabled) po (ps:@ (aref (ps:@ *ui* pads) d) on) po))
+           (when po (ps:chain pads (push d)))))
+       (setf (ps:@ st pads) pads)
+       (when (and (ps:@ st hover) (eql (ps:@ st hover kind) "square") (< (ps:chain pads (index-of (ps:@ st hover sq))) 0))
+         (setf (ps:@ st hover) nil))
+       (when (and (ps:@ st hover) (eql (ps:@ st hover kind) "marker") (< (ps:chain mks (index-of (ps:@ st hover sq))) 0))
+         (setf (ps:@ st hover) nil)))
+     (let ((s (ps:@ st selected)))
+       (if (not (eql s nil))
+           (progn
+             (unless (eql (ps:@ *ui* yellow at) s)
+               (setf (ps:@ *ui* yellow tf translation) (vec (sq-x s) (sq-y s) 12) (ps:@ *ui* yellow at) s))
+             (set-sw (ps:@ *ui* yellow sw) t))
+           (set-sw (ps:@ *ui* yellow sw) false)))))
+ (defun viewpoint (scene v)
+   (ps:try
+    (let ((g (ps:@ window *gwl_xite*)))
+      (when (and (ps:@ v opts) (eql (ps:@ v opts view-all) t) g (not (ps:@ g active)))
+        (let ((vpt (ps:chain scene (create-node "Viewpoint"))))
+          (setf (ps:@ vpt position) (vec 0 4500 5400)
+                (ps:@ vpt orientation) (ps:new (ps:chain -x3-d (-s-f-rotation 1 0 0 -0.6947)))
+                (ps:@ vpt center-of-rotation) (vec 0 0 0) (ps:@ vpt description) "Your side")
+          (ps:chain scene root-nodes (push vpt))
+          (setf (ps:@ vpt set_bind) t))))
+    (:catch (e) (ps:chain console (warn "chess3d viewpoint" e)))))
+ (defun piece-tick ()
+   (when press (return-from piece-tick))
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (eql (typeof -x3-d) "undefined")) (return-from piece-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from piece-tick))
+       (unless (eql scene *vs*) (setf *vs* scene) (viewpoint scene v))
+       (let ((wd (and (ps:@ v opts) (ps:@ v opts world-def))) (world nil))
+         (unless wd (return-from piece-tick))
+         (ps:try (setf world (ps:chain scene (get-named-node wd))) (:catch (e)))
+         (unless world (return-from piece-tick))
+         (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+           (unless tb (return-from piece-tick))
+           ;; nothing fetched or built until the 3D board is shown; no pieces for a watcher past the cap
+           (unless (shown3d) (return-from piece-tick))
+           (let ((src (piece-src)))
+             (unless src (return-from piece-tick))
+             (let ((*m* (meshes src)))
+               (unless *m* (return-from piece-tick))
+               (let ((w (wanted)) (ply (ps:chain tb (get-attribute "data-ply"))))
+                 (unless (eql scene *ps*)
+                   ;; a new scene: the board's 66 boxes (the lawn, the border, the squares), then the pieces made here
+                   (let ((cont nil))
+                     (ps:try (setf cont (aref (ps:@ (aref (ps:@ world children) 1) children) 0)) (:catch (e)))
+                     (when (or (not cont) (< (ps:@ cont children length) 66)) (return-from piece-tick))
+                     (setf anim-job nil (ps:@ st anim) false dragged false)
+                     (end-drag)
+                     (setf -p-cont cont entries (array) kept (array) pending-gone (array))
+                     (nobody)
+                     (setf *pmesh* *m*)
+                     (setup scene cont)
+                     (setf *ps* scene (ps:@ st detail) (ps:@ src detail))
+                     (reconcile w false)
+                     (ghosts scene)
+                     (setf *pw* w last-ply ply)
+                     (refresh)
+                     (return-from piece-tick)))
+                 (unless (eql *m* *pmesh*)
+                   ;; the detail menu changed: every piece made again from the other meshes, the ghosts too
+                   (finish)
+                   (ps:chain entries (for-each (lambda (e) (unless (ps:@ e out) (unhook e)))))
+                   (ps:try
+                    (let ((*g* (ps:@ *ui* ghost)))
+                      (setf (ps:@ *g* sw which-choice) -1)
+                      (ps:chain *g* sw children (splice 0 (ps:@ *g* sw children length)))
+                      (setf (ps:@ *g* idx) (ps:create) (ps:@ *g* n) 0))
+                    (:catch (x) (rec x)))
+                   (setf entries (array) kept (array) pending-gone (array))
+                   (nobody)
+                   (setf *pmesh* *m* (ps:@ st detail) (ps:@ src detail))
+                   (reconcile w false)
+                   (ghosts scene)
+                   (setf *pw* w last-ply ply)
+                   (refresh)
+                   (return-from piece-tick))
+                 (unless (eql w *pw*)
+                   (let ((ok (and (eql (ps:chain st (pieces)) *pw*) (not (eql last-ply nil)) (not (eql ply nil))
+                                  (eql (parse-int ply 10) (+ (parse-int last-ply 10) 1)))))
+                     (reconcile w ok)
+                     (ghosts scene)
+                     (setf *pw* w)
+                     (refresh)))
+                 (setf last-ply ply)))))))))
+ ;; the console's warnings and errors, the last 12 (X_ITE reports a shader it could not build there),
+ ;; and the 3D diagnostics readout under the pane, filled only while it is open (public-14)
+ (setf (ps:@ st log) (array))
+ ((lambda ()
+    (let ((keep (lambda (kind)
+                  (let ((f (aref console kind)))
+                    (unless (or (not f) (ps:@ f chess3d))
+                      (let ((g (lambda ()
+                                 (ps:try
+                                  (let ((s (ps:chain (array) map
+                                                     (call arguments (lambda (a) (if (and a (ps:@ a message)) (ps:@ a message) (-string a))))
+                                                     (join " "))))
+                                    (when (< (ps:chain s (index-of "does not match component")) 0)
+                                      (ps:chain st log (push (+ kind ": " (ps:chain s (slice 0 240)))))
+                                      (when (> (ps:@ st log length) 12) (ps:chain st log (shift)))))
+                                  (:catch (e)))
+                                 (ps:chain f (apply console arguments)))))
+                        (setf (ps:@ g chess3d) t (aref console kind) g)))))))
+      (funcall keep "warn")
+      (funcall keep "error"))))
+ (defun diag-tick ()
+   (let ((d (ps:chain document (get-element-by-id "chess-3d-diag"))))
+     (when (or (not d) (not (ps:@ d open))) (return-from diag-tick))
+     (let ((o (ps:chain document (get-element-by-id "chess-3d-diag-out"))))
+       (unless o (return-from diag-tick))
+       (let* ((v (vp)) (b (and v (ps:@ v browser))) (gl nil) (ren "?") (ver "?") (sh "?") (xv "?"))
+         (ps:try (setf gl (if (and b (ps:@ b get-context)) (ps:chain b (get-context)) nil)) (:catch (e)))
+         (ps:try
+          (when gl
+            (setf ver (ps:chain gl (get-parameter (ps:@ gl *version*))))
+            (let ((x (ps:chain gl (get-extension "WEBGL_debug_renderer_info"))))
+              (setf ren (if x
+                            (ps:chain gl (get-parameter (ps:@ x *unmasked_renderer_webgl*)))
+                            (ps:chain gl (get-parameter (ps:@ gl *renderer*)))))))
+          (:catch (e)))
+         (ps:try (setf sh (ps:chain b (get-browser-option "Shading"))) (:catch (e)))
+         (ps:try (setf xv (or (and (ps:@ window -x3-d)
+                                   (or (ps:@ -x3-d *version*)
+                                       (and (ps:@ -x3-d get-browser) (ps:@ (ps:chain -x3-d (get-browser)) version))))
+                              "?"))
+                 (:catch (e)))
+         (let* ((ua (ps:chain (or (ps:@ navigator user-agent) "")
+                              (match (ps:regex "OculusBrowser[/][0-9.]+|Edg[/][0-9.]+|Chrome[/][0-9.]+|Firefox[/][0-9.]+|Version[/][0-9.]+ Safari"))))
+                (lines (ps:chain
+                        (array (+ "device: " (if ua (aref ua 0) "?")
+                                  (if (ps:chain (ps:regex "Quest") (test (or (ps:@ navigator user-agent) ""))) " (Quest)" ""))
+                               (+ "WebGL: " ver " on " ren)
+                               (+ "X_ITE: " xv ", shading " sh)
+                               (+ "lighting: " (ps:@ st light-mode) ", " (ps:@ st lights-on) " of " (ps:@ st lights)
+                                  " lights on, headlight " (if (ps:@ st headlight) "on" "off")
+                                  ", texture guard " (ps:@ st tex-gen-guard) " (" (ps:@ st tex-gen-skips) " skipped)")
+                               (+ "sky: " (if (ps:@ st sky) (ps:chain st sky (split "/") (pop)) "none")
+                                  ", Backgrounds turned off " (or (ps:@ st sky-backgrounds-off) 0)
+                                  ", foveation " (ps:@ st foveation))
+                               (+ "last 3D error on this page: " (or (ps:@ st last-error) "none")
+                                  (if (ps:@ st errors)
+                                      (+ " (" (ps:@ st errors) " times, at "
+                                         (ps:chain (or (ps:@ st error-times) (array)) (slice 0 6) (join ", ")) " s after load)")
+                                      ""))
+                               (+ "its stack: " (if (ps:@ st last-stack)
+                                                    (ps:chain st last-stack (split (ps:chain -string (from-char-code 10))) (slice 0 8) (join " / "))
+                                                    "none"))
+                               (+ "an earlier page of this tab kept: " (or (ps:@ st earlier-error) "nothing"))
+                               (+ "console (" (ps:@ st log length) "):"))
+                        (concat (if (ps:@ st log length) (ps:@ st log) (array "(nothing)")))))
+                (tx (ps:chain lines (join (ps:chain -string (from-char-code 10))))))
+           (unless (eql (ps:@ o text-content) tx) (setf (ps:@ o text-content) tx)))))))
+ (defun nav-tick ()
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (eql (typeof -x3-d) "undefined")) (return-from nav-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from nav-tick))
+       (let ((nd (and (ps:@ v opts) (ps:@ v opts nav-def))) (ni nil))
+         (unless nd (return-from nav-tick))
+         (ps:try (setf ni (ps:chain scene (get-named-node nd))) (:catch (e)))
+         (unless ni (return-from nav-tick))
+         (let* ((want (if (xr-on) (array 0.25 1.6 0.75) (array 250 1600 750)))
+                (cur (ps:@ ni avatar-size))
+                (same (and (if cur t false) (eql (ps:@ cur length) 3))))
+           (when same
+             (dotimes (i 3)
+               (when (> (abs (- (aref cur i) (aref want i))) 1d-6) (setf same false) (break))))
+           (unless same
+             (setf (ps:@ ni avatar-size) (ps:new (ps:chain -x3-d (-m-f-float (aref want 0) (aref want 1) (aref want 2))))))
+           (let ((hl (or (eql (light-mode) "headlight") (eql (light-mode) "both"))))
+             (unless (eql (ps:@ ni headlight) hl) (setf (ps:@ ni headlight) hl))
+             (setf (ps:@ st headlight) hl)))))))
+ (ps:var seat-key nil)
+ (ps:var seat-opts nil)
+ (ps:var seat-scene nil)
+ (ps:var xr-world nil)
+ (ps:var seat-on false)
+ (ps:var seat-y 0)
+ (setf (ps:@ st seat) "")
+ ;; the headset seat, from the size heading's data-xr: S Y Z EYE
+ (defun seat-tick ()
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (not (ps:@ v opts)) (eql (typeof -x3-d) "undefined")) (return-from seat-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from seat-tick))
+       (let* ((h (ps:chain document (get-element-by-id "chess-3d-size")))
+              (txt (if h (or (ps:chain h (get-attribute "data-xr")) "") ""))
+              (a (ps:chain txt (split " ") (filter -boolean) (map -number))))
+         (when (or (not (eql (ps:@ a length) 4)) (ps:chain a (some is-na-n))) (return-from seat-tick))
+         (let ((*s* (aref a 0)) (*y* (aref a 1)) (*z* (aref a 2)) (*eye* (aref a 3)) (on (xr-on)) (world nil)
+               (wd (ps:@ v opts world-def)))
+           (when wd (ps:try (setf world (ps:chain scene (get-named-node wd))) (:catch (e))))
+           (unless on
+             (setf xr-world nil)
+             (when seat-on (setf floor false (ps:@ st floor) false)))
+           (setf seat-on on)
+           (let ((sd (ps:@ v opts seat-def)) (seat nil))
+             (when sd
+               (ps:try (setf seat (ps:chain scene (get-named-node sd))) (:catch (e)))
+               (unless seat (return-from seat-tick)))
+             (let ((sy (if (and on floor) 0 *eye*)))
+               (setf seat-y sy (ps:@ st seat-y) sy)
+               (when seat
+                 (let ((sp (ps:@ seat position)))
+                   (when (or (not sp) (> (abs (- (ps:@ sp y) sy)) 1d-9))
+                     (setf (ps:@ seat position) (vec 0 sy 0)))))
+               (when (or (not (eql txt seat-key)) (not (eql (ps:@ v opts) seat-opts)) (not (eql scene seat-scene)))
+                 (setf (ps:@ v opts xr-scale) *s*
+                       (ps:@ v opts xr-translation) (if (and on xr-world) (ps:chain xr-world (slice)) (array 0 *y* *z*)))
+                 (when seat
+                   (setf (ps:@ seat position) (vec 0 sy 0)
+                         (ps:@ seat orientation) (ps:new (ps:chain -x3-d (-s-f-rotation 0 0 1 0)))))
+                 (when (and on world)
+                   (setf (ps:@ world scale) (vec *s* *s* *s*))
+                   (let ((tq (or xr-world (array 0 *y* *z*))))
+                     (setf (ps:@ world translation) (vec (aref tq 0) (aref tq 1) (aref tq 2)))))
+                 (setf seat-key txt seat-opts (ps:@ v opts) seat-scene scene (ps:@ st seat) txt))
+               (when (and on world)
+                 (let ((w (ps:@ world translation)))
+                   (setf xr-world (array (ps:@ w x) (ps:@ w y) (ps:@ w z))))))))))))))
+   ;; section 6: each headset frame: foveation, the walk, the handle, the sky panel, the turn, the bound, the reseat, the teleport, the ring
+   (cs-ps
+    '(progn
+ ;; each headset frame: park size walks by thumbstick, table-top moves by the handle
+ (ps:var xr-bad nil)
+ (ps:var last-t nil)
+ (ps:var held nil)
+ (setf (ps:@ st walked) 0 (ps:@ st handle) false)
+ (defun is-table ()
+   (let ((h (ps:chain document (get-element-by-id "chess-3d-size"))))
+     (and (if h t false) (eql (ps:chain (or (ps:chain h (get-attribute "data-xr")) "") (index-of "0.0001")) 0))))
+ (defun xr-frame (sess tm f)
+   (ps:try (fps-count sess tm) (:catch (e) (rec e)))
+   ;; foveation on the layer the session actually draws into (public-15: the layer's constructor,
+   ;; wrapped, was never called on the Quest; foveation read null)
+   (ps:try
+    (let ((rs (or (ps:@ sess render-state) (ps:create))) (all (array)))
+      (when (ps:@ rs base-layer) (ps:chain all (push (array "baseLayer" (ps:@ rs base-layer)))))
+      (ps:chain (or (ps:@ rs layers) (array)) (for-each (lambda (l i) (ps:chain all (push (array (+ "layers[" i "]") l))))))
+      (when (or (not (ps:@ sess chess3d-fov)) (not (eql (ps:@ sess chess3d-fov) (ps:@ all length))))
+        (setf (ps:@ sess chess3d-fov) (ps:@ all length))
+        (let ((seen (array)))
+          (ps:chain all
+                    (for-each (lambda (p)
+                                (let* ((l (aref p 1))
+                                       (n (or (and l (ps:@ l constructor) (ps:@ l constructor name)) "?")))
+                                  (if (and l (ps:in "fixedFoveation" l))
+                                      (progn
+                                        (ps:try (setf (ps:@ l fixed-foveation) 1) (:catch (e)))
+                                        (ps:chain seen (push (+ (aref p 0) " " n " " (ps:@ l fixed-foveation)))))
+                                      (ps:chain seen (push (+ (aref p 0) " " n " no field"))))))))
+          (setf (ps:@ st foveation) (if (ps:@ seen length) (ps:chain seen (join "; ")) "no layer")))))
+    (:catch (e) (setf (ps:@ st foveation) (+ "error: " (and e (ps:@ e message))))))
+   (when (eql xr-bad sess) (return-from xr-frame))
+   (ps:try (xr-step sess tm f) (:catch (e) (setf xr-bad sess) (rec e))))
+ (defun xr-step (sess tm f)
+   (when (or (not (xr-on)) (not *rs*))
+     (setf last-t nil)
+     (hide-x-r)
+     (return-from xr-step))
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (not (ps:@ v opts))) (return-from xr-step))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from xr-step))
+       (let ((world nil))
+         (ps:try (setf world (ps:chain scene (get-named-node (ps:@ v opts world-def)))) (:catch (e)))
+         (unless world (return-from xr-step))
+         (unless (ps:chain document (get-element-by-id "chess-3d-size")) (return-from xr-step))
+         ;; a dropped frame never becomes a long step (public-15b)
+         (let ((dt (if (eql last-t nil) 0 (min 0.05 (max 0 (/ (- tm last-t) 1000))))))
+           (setf last-t tm)
+           (panel-step sess f)
+           (if (is-table)
+               (progn (hide-x-r) (handle-step sess world))
+               (progn
+                 (when (walk-step sess f world dt) (setf last-walk tm))
+                 ;; passthrough (public-20): the grip turns the board (no teleport into a real room), and the
+                 ;; walking bound is off (it would drag the board after a person walking about the room)
+                 (if (ps:@ st ar) (turn-step sess world) (tele-step sess f world tm))
+                 (seat-step sess world)
+                 (unless (ps:@ st ar) (bound-step f world))
+                 (ring-step f tm))))))))
+ ;; public-22: B or Y (button 5) opens the sky panel 0.9 m ahead at chest height, facing the player,
+ ;; or closes it; not in passthrough.  A tile's pick sets the page's Sky menu (as the menu does) and
+ ;; shows Loading until the new sky is bound, then the panel closes
+ (ps:var panel-down false)
+ (setf (ps:@ st panel-opens) 0 (ps:@ st panel-picks) 0)
+ (defun panel-step (sess f)
+   (when (or (not *ui*) (not (ps:@ *ui* panel))) (return-from panel-step))
+   (let ((ss (or (ps:@ sess input-sources) (array))) (on false))
+     (dotimes (i (ps:@ ss length))
+       (let ((b (and (ps:@ (aref ss i) gamepad) (ps:@ (aref ss i) gamepad buttons))))
+         (when (and b (aref b 5) (ps:@ (aref b 5) pressed)) (setf on t))))
+     (when (and on (not panel-down))
+       (cond ((ps:@ *ui* panel on) (panel-show false))
+             ((not (ps:@ st ar))
+              (let ((pose (ps:chain f (get-viewer-pose *rs*))))
+                (when pose
+                  (let* ((p (ps:@ pose transform position)) (m (ps:@ pose transform matrix))
+                         (fx (- (aref m 8))) (fz (- (aref m 10))) (l (or (sqrt (+ (* fx fx) (* fz fz))) 1)))
+                    (setf fx (/ fx l) fz (/ fz l))
+                    (setf (ps:@ *ui* panel tf translation) (vec (+ (ps:@ p x) (* fx 0.9)) (- (+ (ps:@ p y) seat-y) 0.2) (+ (ps:@ p z) (* fz 0.9)))
+                          (ps:@ *ui* panel tf rotation) (ps:new (ps:chain -x3-d (-s-f-rotation 0 1 0 (ps:chain -math (atan2 (- fx) (- fz)))))))
+                    (panel-show t)
+                    (incf (ps:@ st panel-opens))))))))
+     (setf panel-down on)))
+ (defun panel-show (on)
+   (when (or (not *ui*) (not (ps:@ *ui* panel))) (return-from panel-show))
+   (setf (ps:@ *ui* panel on) on (ps:@ st panel-on) on)
+   (set-sw (ps:@ *ui* panel sw) on)
+   (if (not on)
+       (progn
+         (setf (ps:@ *ui* panel waiting) nil)
+         (when (ps:@ *ui* panel cue) (set-sw (ps:@ *ui* panel cue) false)))
+       (progn (panel-cue) (panel-mark))))
+ ;; the panel's Loading line, made once X_ITE's Text component is in (coordTick asks for it)
+ (defun panel-cue ()
+   (let ((*p* (and *ui* (ps:@ *ui* panel))))
+     (unless *p* (return-from panel-cue nil))
+     (when (or (ps:@ *p* cue) (not (eql (ps:@ *co* text) "loaded"))) (return-from panel-cue (ps:@ *p* cue)))
+     (ps:try
+      (let* ((s (ps:@ *p* scene)) (csw (ps:chain s (create-node "Switch"))) (csh (ps:chain s (create-node "Shape")))
+             (cap (ps:chain s (create-node "Appearance"))) (cum (ps:chain s (create-node "UnlitMaterial")))
+             (ctx (ps:chain s (create-node "Text"))) (cfs (ps:chain s (create-node "FontStyle"))))
+        (setf (ps:@ cfs size) 0.035
+              (ps:@ cfs justify) (ps:new (ps:chain -x3-d (-m-f-string "MIDDLE" "MIDDLE")))
+              (ps:@ ctx string) (ps:new (ps:chain -x3-d (-m-f-string "Loading...")))
+              (ps:@ ctx font-style) cfs (ps:@ cum emissive-color) (col 1 1 1)
+              (ps:@ cap material) cum (ps:@ csh appearance) cap (ps:@ csh geometry) ctx (ps:@ csw which-choice) -1)
+        (ps:chain csw children (push csh))
+        (ps:chain *p* cue-tf children (push csw))
+        (setf (ps:@ *p* cue) csw (ps:@ st panel-cue) t))
+      (:catch (x) (rec x)))
+     (ps:@ *p* cue)))
+ (defun panel-mark ()
+   (let* ((s (ps:chain document (query-selector "#chess-sky-field select"))) (k (if s (ps:@ s value) ""))
+          (tl (aref (ps:chain *ui* panel tiles (filter (lambda (x) (eql (ps:@ x key) k)))) 0)))
+     (when tl (setf (ps:@ *ui* panel frame translation) (vec (ps:@ tl x) (ps:@ tl y) -0.004)))))
+ (defun panel-pick (k)
+   (let ((s (ps:chain document (query-selector "#chess-sky-field select"))))
+     (when (or (not s) (not *ui*) (not (ps:@ *ui* panel))) (return-from panel-pick))
+     (incf (ps:@ st panel-picks))
+     (if (not (eql (ps:@ s value) k))
+         (progn
+           (setf (ps:@ s value) k)
+           (ps:chain s (dispatch-event (ps:new (-event "change" (ps:create bubbles t)))))
+           (setf (ps:@ *ui* panel waiting) k)
+           (let ((c (panel-cue))) (when c (set-sw c t))))
+         (panel-show false))
+     (panel-mark)))
+ (defun panel-wait ()
+   (when (and *ui* (ps:@ *ui* panel) (ps:@ *ui* panel waiting)
+              (>= (ps:chain (or (ps:@ st sky) "") (index-of (+ (ps:@ *ui* panel waiting) "-sky"))) 0))
+     (panel-show false)))
+ (setf (ps:@ st panel-pick) (lambda (k) (panel-pick k)))
+ ;; the grip held: the controller's turn about the vertical turns the board about its center
+ (ps:var *tn* (ps:create last nil base nil))
+ (setf (ps:@ st turned) 0)
+ (defun q-of (x y z a) (let ((s (sin (/ a 2)))) (array (* x s) (* y s) (* z s) (cos (/ a 2)))))
+ (defun turn-step (sess world)
+   (let ((ss (or (ps:@ sess input-sources) (array))) (src nil))
+     (dotimes (i (ps:@ ss length))
+       (let ((b (and (ps:@ (aref ss i) gamepad) (ps:@ (aref ss i) gamepad buttons) (aref (ps:@ (aref ss i) gamepad buttons) 1))))
+         (when (and b (ps:@ b pressed) (or (eql (ps:@ b value) undefined) (>= (ps:@ b value) 0.6)))
+           (setf src (aref ss i))
+           (break))))
+     (let ((m (and src (ps:@ src matrix))))
+       (unless m (setf (ps:@ *tn* last) nil) (return-from turn-step))
+       (let ((yaw (ps:chain -math (atan2 (- (aref m 8)) (- (aref m 10))))))
+         (unless (eql (ps:@ *tn* last) nil)
+           (let ((d (- yaw (ps:@ *tn* last))))
+             (when (> d pi) (decf d (* 2 pi)))
+             (when (< d (- pi)) (incf d (* 2 pi)))
+             (when (> (abs d) 0.0005)
+               (let ((r (ps:@ world rotation)))
+                 (when (eql (ps:@ *tn* base) nil)
+                   (setf (ps:@ *tn* base) (array (ps:@ r x) (ps:@ r y) (ps:@ r z) (ps:@ r angle))))
+                 (let* ((p (q-of 0 1 0 d)) (q (q-of (ps:@ r x) (ps:@ r y) (ps:@ r z) (ps:@ r angle)))
+                        (w (- (* (aref p 3) (aref q 3)) (* (aref p 0) (aref q 0)) (* (aref p 1) (aref q 1)) (* (aref p 2) (aref q 2))))
+                        (x (- (+ (* (aref p 3) (aref q 0)) (* (aref p 0) (aref q 3)) (* (aref p 1) (aref q 2))) (* (aref p 2) (aref q 1))))
+                        (y (+ (- (* (aref p 3) (aref q 1)) (* (aref p 0) (aref q 2))) (* (aref p 1) (aref q 3)) (* (aref p 2) (aref q 0))))
+                        (z (+ (- (+ (* (aref p 3) (aref q 2)) (* (aref p 0) (aref q 1))) (* (aref p 1) (aref q 0))) (* (aref p 2) (aref q 3))))
+                        (ang (* 2 (ps:chain -math (acos (max -1 (min 1 w))))))
+                        (sn (sqrt (max 0 (- 1 (* w w))))))
+                   (setf (ps:@ world rotation)
+                         (if (< sn 1d-9)
+                             (ps:new (ps:chain -x3-d (-s-f-rotation 0 0 1 0)))
+                             (ps:new (ps:chain -x3-d (-s-f-rotation (/ x sn) (/ y sn) (/ z sn) ang)))))
+                   (incf (ps:@ st turned) d))))))
+         (setf (ps:@ *tn* last) yaw)))))
+ ;; public-15b, after Dave on the Quest 3: 'Park-sized board jumps around easily if you touch the
+ ;; controllers ... it can jump into the distance or behind me'.  A grip brushed while holding the
+ ;; controller aimed a teleport up to 20 m away, behind included, and its release jumped there.
+ ;; Now: a teleport only after the grip has been held firmly for 0.3 s with its marker shown, its
+ ;; aim kept within 3 m of the board's edge, and the player kept there too; A or X, or a press of
+ ;; the thumbstick, takes the player back to the seat
+ (ps:var *tele_hold* 300)
+ (ps:var *edge* 3)
+ (defun bound (*s*) (+ (* *s* 2550) *edge*))
+ (defun world-scale (world) (let ((s (ps:@ world scale))) (if s (ps:@ s x) 0.001)))
+ (defun clamp-to-board (p world)
+   (let ((w (ps:@ world translation)) (*r* (bound (world-scale world))))
+     (array (max (- (ps:@ w x) *r*) (min (+ (ps:@ w x) *r*) (aref p 0)))
+            (max (- (ps:@ w z) *r*) (min (+ (ps:@ w z) *r*) (aref p 1))))))
+ (defun bound-step (f world)
+   (let ((pose (ps:chain f (get-viewer-pose *rs*))))
+     (unless pose (return-from bound-step))
+     (let ((h (ps:@ pose transform position)) (w (ps:@ world translation)) (*r* (bound (world-scale world))) (dx 0) (dz 0))
+       (cond ((> (- (ps:@ h x) (ps:@ w x)) *r*) (setf dx (- (ps:@ h x) (ps:@ w x) *r*)))
+             ((< (- (ps:@ h x) (ps:@ w x)) (- *r*)) (setf dx (+ (- (ps:@ h x) (ps:@ w x)) *r*))))
+       (cond ((> (- (ps:@ h z) (ps:@ w z)) *r*) (setf dz (- (ps:@ h z) (ps:@ w z) *r*)))
+             ((< (- (ps:@ h z) (ps:@ w z)) (- *r*)) (setf dz (+ (- (ps:@ h z) (ps:@ w z)) *r*))))
+       (when (or dx dz)
+         (setf (ps:@ world translation) (vec (+ (ps:@ w x) dx) (ps:@ w y) (+ (ps:@ w z) dz))
+               (ps:@ st bounded) (+ (or (ps:@ st bounded) 0) 1))))))
+ (ps:var seat-down false)
+ (setf (ps:@ st reseats) 0)
+ (defun seat-step (sess world)
+   (let ((ss (or (ps:@ sess input-sources) (array))) (on false))
+     (dotimes (i (ps:@ ss length))
+       (let ((b (and (ps:@ (aref ss i) gamepad) (ps:@ (aref ss i) gamepad buttons))))
+         (when (and b (or (and (aref b 4) (ps:@ (aref b 4) pressed)) (and (aref b 3) (ps:@ (aref b 3) pressed))))
+           (setf on t))))
+     (when (and on (not seat-down))
+       (let* ((h (ps:chain document (get-element-by-id "chess-3d-size")))
+              (a (ps:chain (if h (or (ps:chain h (get-attribute "data-xr")) "") "") (split " ") (filter -boolean) (map -number))))
+         (when (eql (ps:@ a length) 4)
+           (setf (ps:@ world translation) (vec 0 (aref a 1) (aref a 2)))
+           (incf (ps:@ st reseats))
+           (setf tele false aim nil)
+           (when (ps:@ *tn* base)
+             (setf (ps:@ world rotation) (ps:new (ps:chain -x3-d (-s-f-rotation (aref (ps:@ *tn* base) 0) (aref (ps:@ *tn* base) 1)
+                                                                               (aref (ps:@ *tn* base) 2) (aref (ps:@ *tn* base) 3))))
+                   (ps:@ *tn* base) nil (ps:@ st turned) 0)))))
+     (setf seat-down on)))
+ (defun walk-step (sess f world dt)
+   (when (<= dt 0) (return-from walk-step))
+   (let ((ss (or (ps:@ sess input-sources) (array))) (src nil))
+     (dotimes (i (ps:@ ss length))
+       (let* ((g (ps:@ (aref ss i) gamepad)) (ax (and g (ps:@ g axes))))
+         (when (and ax (or (> (abs (or (aref ax 2) 0)) 0.25) (> (abs (or (aref ax 3) 0)) 0.25)))
+           (setf src (aref ss i))
+           (break))))
+     (unless src (return-from walk-step))
+     (let ((pose (ps:chain f (get-viewer-pose *rs*))))
+       (unless pose (return-from walk-step))
+       (let* ((m (ps:@ pose transform matrix))
+              (fx (- (aref m 8))) (fz (- (aref m 10))) (fl (sqrt (+ (* fx fx) (* fz fz))))
+              (rx (aref m 0)) (rz (aref m 2)) (rl (sqrt (+ (* rx rx) (* rz rz)))))
+         (when (or (< fl 1d-6) (< rl 1d-6)) (return-from walk-step))
+         (setf fx (/ fx fl) fz (/ fz fl) rx (/ rx rl) rz (/ rz rl))
+         (let* ((dz (lambda (a) (if (< (abs a) 0.25) 0 a)))
+                (a2 (funcall dz (or (aref (ps:@ src gamepad axes) 2) 0)))
+                (a3 (funcall dz (or (aref (ps:@ src gamepad axes) 3) 0)))
+                (k (* 1.2 dt))
+                (sx (* (+ (* fx (- a3)) (* rx a2)) k))
+                (sz (* (+ (* fz (- a3)) (* rz a2)) k))
+                (w (ps:@ world translation)))
+           (setf (ps:@ world translation) (vec (- (ps:@ w x) sx) (ps:@ w y) (- (ps:@ w z) sz)))
+           (incf (ps:@ st walked) (sqrt (+ (* sx sx) (* sz sz))))
+           t)))))
+ (defun handle-step (sess world)
+   (unless held (return-from handle-step))
+   (let ((ss (or (ps:@ sess input-sources) (array))) (src nil))
+     (dotimes (i (ps:@ ss length))
+       (let ((g (ps:@ (aref ss i) gamepad)))
+         (when (and g (ps:@ g buttons) (aref (ps:@ g buttons) 0) (ps:@ (aref (ps:@ g buttons) 0) pressed))
+           (setf src (aref ss i))
+           (break))))
+     (let ((m (and src (ps:@ src matrix))))
+       (unless m (setf (ps:@ held last) nil) (return-from handle-step))
+       (let ((p (array (aref m 12) (aref m 13) (aref m 14))))
+         (when (ps:@ held last)
+           (let ((w (ps:@ world translation)))
+             (setf (ps:@ world translation) (vec (- (+ (ps:@ w x) (aref p 0)) (aref (ps:@ held last) 0))
+                                                 (- (+ (ps:@ w y) (aref p 1)) (aref (ps:@ held last) 1))
+                                                 (- (+ (ps:@ w z) (aref p 2)) (aref (ps:@ held last) 2))))))
+         (setf (ps:@ held last) p)))))
+ ;; park size: grip (button 1) aims a teleport at the floor, release jumps there; a comfort ring while walking
+ (ps:var tele false)
+ (ps:var aim nil)
+ (ps:var last-walk nil)
+ (defun hide-x-r ()
+   (setf tele false aim nil last-walk nil (ps:@ st aim) nil (ps:@ st ring) false)
+   (when (and *ui* (ps:@ *ui* aim)) (set-sw (ps:@ *ui* aim sw) false))
+   (when (and *ui* (ps:@ *ui* ring)) (set-sw (ps:@ *ui* ring sw) false)))
+ (ps:var tele-t0 nil)
+ (setf (ps:@ st tele-cancels) 0)
+ (defun tele-step (sess f world tm)
+   (let ((ss (or (ps:@ sess input-sources) (array))) (src nil))
+     (dotimes (i (ps:@ ss length))
+       (let* ((g (ps:@ (aref ss i) gamepad)) (b (and g (ps:@ g buttons) (aref (ps:@ g buttons) 1))))
+         (when (and b (ps:@ b pressed) (or (eql (ps:@ b value) undefined) (>= (ps:@ b value) 0.6)))
+           (setf src (aref ss i))
+           (break))))
+     (cond (src
+            (unless tele (setf tele-t0 tm))
+            (setf tele t aim nil)
+            (let ((m (ps:@ src matrix)))
+              (when (and m (>= (- tm tele-t0) (* *tele_hold* 0.5)))
+                (let ((oy (+ (aref m 13) seat-y)) (dy (- (aref m 9))))
+                  (when (< dy 0)
+                    (let ((tt (/ (- oy) dy)))
+                      (when (and (>= tt 0) (< tt 20))
+                        (setf aim (clamp-to-board (array (- (aref m 12) (* (aref m 8) tt)) (- (aref m 14) (* (aref m 10) tt))) world)))))))))
+           (tele
+            (setf tele false)
+            (let ((p aim) (hd (- tm (or tele-t0 tm))))
+              (setf aim nil tele-t0 nil)
+              (when (and p (< hd *tele_hold*)) (setf p nil) (incf (ps:@ st tele-cancels)))
+              (when p
+                (let ((pose (ps:chain f (get-viewer-pose *rs*))))
+                  (when pose
+                    (let ((h (ps:@ pose transform position)) (w (ps:@ world translation)))
+                      (setf (ps:@ world translation) (vec (- (ps:@ w x) (- (aref p 0) (ps:@ h x))) (ps:@ w y) (- (ps:@ w z) (- (aref p 1) (ps:@ h z)))))
+                      (incf (ps:@ st teleports)))))))))
+     (when (and *ui* (ps:@ *ui* aim))
+       (when aim (setf (ps:@ *ui* aim tf translation) (vec (aref aim 0) 0.03 (aref aim 1))))
+       (set-sw (ps:@ *ui* aim sw) (if aim t false)))
+     (setf (ps:@ st aim) (if aim (array (aref aim 0) (aref aim 1)) nil))))
+ (defun ring-step (f tm)
+   (when (or (not *ui*) (not (ps:@ *ui* ring))) (return-from ring-step))
+   (let* ((on (and (not (eql last-walk nil)) (< (- tm last-walk) 300)))
+          (pose (if on (ps:chain f (get-viewer-pose *rs*)) nil)))
+     (if pose
+         (let* ((p (ps:@ pose transform position)) (q (ps:@ pose transform orientation))
+                (qw (max -1 (min 1 (ps:@ q w)))) (s (sqrt (- 1 (* qw qw)))) (a (* 2 (ps:chain -math (acos qw)))))
+           (setf (ps:@ *ui* ring tf translation) (vec (ps:@ p x) (+ (ps:@ p y) seat-y) (ps:@ p z))
+                 (ps:@ *ui* ring tf rotation) (if (< s 1d-6)
+                                                  (ps:new (ps:chain -x3-d (-s-f-rotation 0 0 1 0)))
+                                                  (ps:new (ps:chain -x3-d (-s-f-rotation (/ (ps:@ q x) s) (/ (ps:@ q y) s) (/ (ps:@ q z) s) a))))))
+         (setf on false))
+     (set-sw (ps:@ *ui* ring sw) on)
+     (setf (ps:@ st ring) on)))))
+   ;; section 7: the sky's faces, the 3D-or-flat default, the coordinates, the wood board
+   (cs-ps
+    '(progn
+ ;; the sky: the size heading's data-sky (the set's atlas, then the ground's r g b): the atlas
+ ;; is cut into its six faces once (3 x 2: front back left, right top bottom; kept as blob
+ ;; addresses), bound as a Background in the scene's y-up root, the ground recolored; with
+ ;; none, or while the 3D board is hidden (nothing fetched), the scene's own white and green
+ (ps:var *sky* (ps:create scene nil key nil node nil mat nil orig nil cut (ps:create)))
+ (ps:var *faces* (array "front" "back" "left" "right" "top" "bottom"))
+ (setf (ps:@ st sky) "")
+ (defun sky-cut (src done)
+   (let ((c (aref (ps:@ *sky* cut) src)))
+     (when (and c (ps:@ c urls)) (funcall done (ps:@ c urls)) (return-from sky-cut))
+     (when c (ps:chain c wait (push done)) (return-from sky-cut))
+     (setf c (setf (aref (ps:@ *sky* cut) src) (ps:create urls nil wait (array done))))
+     (let ((fin (lambda (u)
+                  (if (not u) (delete (aref (ps:@ *sky* cut) src)) (setf (ps:@ c urls) u))
+                  (ps:chain c wait (for-each (lambda (f) (funcall f u))))
+                  (setf (ps:@ c wait) (array))))
+           (img (ps:new (-image))))
+       (setf (ps:@ img onerror) (lambda () (funcall fin nil)))
+       (setf (ps:@ img onload)
+             (lambda ()
+               (ps:try
+                (let ((w (floor (/ (ps:@ img natural-width) 3))) (h (floor (/ (ps:@ img natural-height) 2)))
+                      (out (array)) (left 6))
+                  (dotimes (i 6)
+                    ((lambda (i)
+                       (let ((cv (ps:chain document (create-element "canvas"))))
+                         (setf (ps:@ cv width) w (ps:@ cv height) h)
+                         (ps:chain cv (get-context "2d") (draw-image img (* (rem i 3) w) (* (floor (/ i 3)) h) w h 0 0 w h))
+                         (ps:chain cv (to-blob (lambda (b)
+                                                 (setf (aref out i) (if b (ps:chain *url* (create-object-u-r-l b)) nil))
+                                                 (when (eql (decf left) 0)
+                                                   (funcall fin (if (ps:chain out (every -boolean)) out nil))))
+                                               "image/jpeg" 0.95))))
+                     i)))
+                (:catch (e) (rec e) (funcall fin nil)))))
+       (setf (ps:@ img src) src))))
+ (defun sky-mat (n d)
+   (when (or (not n) (> d 5)) (return-from sky-mat nil))
+   (ps:try (when (eql (ps:chain n (get-node-type-name)) "Material") (return-from sky-mat n))
+           (:catch (e) (return-from sky-mat nil)))
+   (let ((ks (array "children" "appearance" "material")))
+     (dotimes (i (ps:@ ks length))
+       (let ((c nil))
+         (ps:try (setf c (aref n (aref ks i))) (:catch (e)))
+         (unless c (continue))
+         (if (eql (aref ks i) "children")
+             (dotimes (j (ps:@ c length))
+               (let ((m (sky-mat (aref c j) (+ d 1))))
+                 (when m (return-from sky-mat m))))
+             (let ((m2 (sky-mat c (+ d 1))))
+               (when m2 (return-from sky-mat m2))))))
+     nil))
+ ;; public-14: the sky is GEOMETRY, six unlit textured quads inside the world 40 m out, not an X3D
+ ;; Background.  On a Quest 2 in a headset session X_ITE 16.2.0's Background drawing (drawSphere
+ ;; and drawCube) threw 'Cannot read properties of undefined (reading mode)' every so often, and
+ ;; the board came back unlit; the quads are drawn by the ordinary Shape path, as the pieces are.
+ ;; The box is built once a scene (bboxSize small, so viewAll and the reset do not fit it), white
+ ;; with no sky; once it stands, every Background's transparency is 1, so X_ITE never draws one.
+ (ps:var *skyg* (ps:create scene nil tf nil aps (array) tex (array)))
+ ;; light from above in the scene's own y-up frame (X_ITE's headlight is switched off in navTick):
+ ;; added to whatever scene X_ITE holds, by a tick of its own -- not only once the pieces are set
+ ;; up, so no scene is ever drawn unlit (public-14: black after a headset session on a Quest 2,
+ ;; and black on the unseated landing)
+ ;;
+ ;; public-16: the 3D board is the default view at a table, on a screen 700 px wide or more with
+ ;; WebGL; the flat board stays one click away and is the default on a phone.  The visitor's own
+ ;; choice, made with the switch, is kept in this browser (localStorage).  3D that cannot start
+ ;; (no X_ITE browser 15 s after it was shown) falls back to the flat board, with a note
+ (ps:var *viewk* "chess-view")
+ (ps:var view-done false)
+ (ps:var view-on-at nil)
+ (setf (ps:@ st view-auto) "" (ps:@ st view-fallback) false)
+ (defun view-pref ()
+   (let ((p nil))
+     (ps:try (setf p (ps:chain local-storage (get-item *viewk*))) (:catch (e)))
+     (when (or (eql p "3d") (eql p "2d")) (return-from view-pref p))
+     (let ((gl false))
+       (ps:try
+        (let ((c (ps:chain document (create-element "canvas"))))
+          (setf gl (if (or (ps:chain c (get-context "webgl2")) (ps:chain c (get-context "webgl"))) t false)))
+        (:catch (e)))
+       (if (and gl (>= (ps:@ window inner-width) 700)) "3d" "2d"))))
+ (defun view-note (m)
+   (let ((e (ps:chain document (get-element-by-id "chess-view-note"))))
+     (when e (setf (ps:@ e text-content) (or m "") (ps:@ e style display) (if m "" "none")))))
+ (defun view-tick ()
+   (let ((cb (ps:chain document (query-selector "#chess-3d-opts input[type=checkbox]"))))
+     (unless cb (return-from view-tick))
+     (unless (ps:@ cb chess3d-pref)
+       (setf (ps:@ cb chess3d-pref) t)
+       (ps:chain cb (add-event-listener "change"
+                                        (lambda ()
+                                          (if (ps:@ cb chess3d-auto)
+                                              (setf (ps:@ cb chess3d-auto) false)
+                                              (progn
+                                                (ps:try (ps:chain local-storage (set-item *viewk* (if (ps:@ cb checked) "3d" "2d")))
+                                                        (:catch (e)))
+                                                (view-note "")))))))
+     (let ((at-table (if (ps:chain document (query-selector "table.chess-board")) t false)))
+       ;; a watcher starts on the flat board (public-17: each 3D watcher is a 3D page on the server);
+       ;; their own saved choice is left as it is, and the switch is one click away
+       (when (and (not view-done) at-table)
+         (setf view-done t)
+         (let* ((tw (ps:chain document (query-selector "table.chess-board")))
+                (watcher (and (if tw t false) (eql (ps:chain tw (get-attribute "data-watcher")) "1")))
+                (p (if watcher "2d" (view-pref))))
+           (setf (ps:@ st view-auto) p)
+           (when (and (eql p "3d") (not (ps:@ cb checked)))
+             (setf (ps:@ cb chess3d-auto) t)
+             (ps:chain cb (click))
+             (setf view-on-at (ps:chain performance (now))))))
+       (when (and (ps:@ cb checked) (not (eql view-on-at nil)))
+         (let ((v (vp)))
+           (cond ((and v (ps:@ v browser) (ps:@ v browser current-scene)) (setf view-on-at nil))
+                 ((> (- (ps:chain performance (now)) view-on-at) 15000)
+                  (setf view-on-at nil (ps:@ st view-fallback) t (ps:@ cb chess3d-auto) t)
+                  (ps:chain cb (click))
+                  (view-note "The 3D board could not start in this browser; here is the flat board."))))))))
+ ;; the board's coordinates on the 3D board's border, a to h and 1 to 8 as the player sees them:
+ ;; the viewer is always on the world's -Y side (the model turns for Black), so only the order flips
+ (ps:var *co* (ps:create scene nil side nil tf nil))
+ ;; shown3d: the 3D board is on.  The coordinates' fonts and the board's textures are fetched only
+ ;; then, never for a visitor who keeps the flat board
+ (defun shown3d ()
+   (let ((cb (ps:chain document (query-selector "#chess-3d-opts input[type=checkbox]"))))
+     (if (and cb (ps:@ cb checked)) t false)))
+ (defun coord-tick ()
+   (unless (shown3d) (return-from coord-tick))
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (eql (typeof -x3-d) "undefined")) (return-from coord-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from coord-tick))
+       (let* ((tb (ps:chain document (query-selector "table.chess-board")))
+              (side (if tb (or (ps:chain tb (get-attribute "data-side")) "white") "white")))
+         (when (and (eql (ps:@ *co* scene) scene) (eql (ps:@ *co* side) side)) (return-from coord-tick))
+         (let ((world nil))
+           (ps:try (setf world (ps:chain scene (get-named-node (ps:@ v opts world-def)))) (:catch (e)))
+           (unless world (return-from coord-tick))
+           ;; X_ITE loads its Text component on request (FontStyle and Text are unknown until then)
+           (unless (eql (ps:@ *co* text) "loaded")
+             (unless (ps:@ *co* text)
+               (setf (ps:@ *co* text) "asked")
+               (ps:try
+                (ps:chain v browser (load-components (ps:chain v browser (get-component "Text" 1)))
+                          (then (lambda () (setf (ps:@ *co* text) "loaded"))
+                                (lambda (e) (setf (ps:@ *co* text) "failed") (rec e))))
+                (:catch (e) (setf (ps:@ *co* text) "failed") (rec e))))
+             (return-from coord-tick))
+           (ps:try
+            (progn
+              (when (and (eql (ps:@ *co* scene) scene) (ps:@ *co* tf))
+                (let ((c (ps:@ world children)))
+                  (do ((i (- (ps:@ c length) 1) (- i 1))) ((< i 0))
+                    (when (eql (aref c i) (ps:@ *co* tf)) (ps:chain c (splice i 1)) (break)))))
+              (let ((tf (ps:chain scene (create-node "Transform"))))
+                (setf (ps:@ tf bbox-center) (vec 0 0 0) (ps:@ tf bbox-size) (vec 1 1 1))
+                (let ((fs (ps:chain scene (create-node "FontStyle"))))
+                  (setf (ps:@ fs family) (ps:new (ps:chain -x3-d (-m-f-string "SANS"))) (ps:@ fs size) 150
+                        (ps:@ fs justify) (ps:new (ps:chain -x3-d (-m-f-string "MIDDLE" "MIDDLE"))))
+                  (let ((mat (ps:chain scene (create-node "UnlitMaterial"))))
+                    (setf (ps:@ mat emissive-color) (col 0.95 0.9 0.78))
+                    (let ((ap (ps:chain scene (create-node "Appearance"))))
+                      (setf (ps:@ ap material) mat)
+                      (let* ((black (eql side "black")) (*e* 2475)
+                             (put (lambda (txt x y)
+                                    (let ((tq (ps:chain scene (create-node "Transform"))))
+                                      (setf (ps:@ tq translation) (vec x y 4))
+                                      (let ((sh (ps:chain scene (create-node "Shape"))) (tx (ps:chain scene (create-node "Text"))))
+                                        (setf (ps:@ tx string) (ps:new (ps:chain -x3-d (-m-f-string txt))) (ps:@ tx font-style) fs
+                                              (ps:@ sh appearance) ap (ps:@ sh geometry) tx)
+                                        (ps:chain tq children (push sh))
+                                        (ps:chain tf children (push tq)))))))
+                        (dotimes (k 8)
+                          (let ((f (if black (- 7 k) k)) (r (if black (- 7 k) k)))
+                            (funcall put (ps:chain "abcdefgh" (char-at f)) (* (- k 3.5) 600) (- *e*))
+                            (funcall put (-string (+ r 1)) (- *e*) (* (- k 3.5) 600))))
+                        (ps:chain world children (push tf))
+                        (setf (ps:@ *co* scene) scene (ps:@ *co* side) side (ps:@ *co* tf) tf (ps:@ st coords) 16)))))))
+            (:catch (e) (rec e))))))))
+ ;; public-16: the 3D board in wood -- maple and walnut squares, a mahogany border, green baize on
+ ;; the ground at table-top size (the lawn, colored by the sky, at park size).  The size heading's
+ ;; data-board holds the four textures' addresses; they go onto the board's own boxes here, each
+ ;; square with its own offset and half-turn of the grain (fixed by the square, so both players
+ ;; see the same board), lit like the rest (Material, white under the texture)
+ (ps:var *bd* (ps:create scene nil tex nil mats (array) ground nil baize nil table nil))
+ (setf (ps:@ st board) "")
+ (defun bd-ap (n d)
+   (when (or (not n) (> d 4)) (return-from bd-ap nil))
+   (let ((ty ""))
+     (ps:try (setf ty (ps:chain n (get-node-type-name))) (:catch (e) (return-from bd-ap nil)))
+     (when (eql ty "Appearance") (return-from bd-ap n))
+     (when (eql ty "Shape") (ps:try (return-from bd-ap (ps:@ n appearance)) (:catch (e) (return-from bd-ap nil))))
+     (let ((c nil))
+       (ps:try (setf c (ps:@ n children)) (:catch (e)))
+       (when c
+         (dotimes (j (ps:@ c length))
+           (let ((a (bd-ap (aref c j) (+ d 1))))
+             (when a (return-from bd-ap a)))))
+       nil)))
+ (defun board-tick ()
+   (unless (shown3d) (return-from board-tick))
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (eql (typeof -x3-d) "undefined")) (return-from board-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from board-tick))
+       (let ((h (ps:chain document (get-element-by-id "chess-3d-size"))))
+         (unless h (return-from board-tick))
+         (let ((a (ps:chain (or (ps:chain h (get-attribute "data-board")) "") (split " ") (filter -boolean))))
+           (unless (eql (ps:@ a length) 4) (return-from board-tick))
+           (let ((world nil))
+             (ps:try (setf world (ps:chain scene (get-named-node (ps:@ v opts world-def)))) (:catch (e)))
+             (unless world (return-from board-tick))
+             (let ((cont nil))
+               (ps:try (setf cont (aref (ps:@ (aref (ps:@ world children) 1) children) 0)) (:catch (e)))
+               (when (or (not cont) (< (ps:@ cont children length) 66)) (return-from board-tick))
+               (unless (eql (ps:@ *bd* scene) scene)
+                 (ps:try
+                  (let* ((mk (lambda (u s)
+                               (let ((tq (ps:chain scene (create-node "ImageTexture"))))
+                                 (setf (ps:@ tq url) (ps:new (ps:chain -x3-d (-m-f-string u))))
+                                 tq)))
+                         (*t* (ps:create light (funcall mk (aref a 0)) dark (funcall mk (aref a 1))
+                                         border (funcall mk (aref a 2)) baize (funcall mk (aref a 3))))
+                         (white (lambda (ap)
+                                  (ps:try (when (ps:@ ap material) (setf (ps:@ ap material diffuse-color) (col 1 1 1)))
+                                          (:catch (e))))))
+                    (dotimes (i 64)
+                      (let ((ap (bd-ap (aref (ps:@ cont children) (+ 2 i)) 0)))
+                        (unless ap (continue))
+                        (let* ((f (rem i 8)) (r (floor (/ i 8))) (lt (eql (rem (+ f r) 2) 1))
+                               (tt (ps:chain scene (create-node "TextureTransform"))))
+                          (setf (ps:@ tt translation) (ps:new (ps:chain -x3-d (-s-f-vec2f (/ (rem (* i 37) 101) 101) (/ (rem (* i 61) 103) 103))))
+                                (ps:@ tt rotation) (if (rem (* i 13) 2) pi 0)
+                                (ps:@ ap texture) (if lt (ps:@ *t* light) (ps:@ *t* dark))
+                                (ps:@ ap texture-transform) tt)
+                          (funcall white ap))))
+                    (let ((bap (bd-ap (aref (ps:@ cont children) 1) 0)))
+                      (when bap
+                        (let ((bt (ps:chain scene (create-node "TextureTransform"))))
+                          (setf (ps:@ bt scale) (ps:new (ps:chain -x3-d (-s-f-vec2f 3 3)))
+                                (ps:@ bap texture) (ps:@ *t* border) (ps:@ bap texture-transform) bt)
+                          (funcall white bap))))
+                    (setf (ps:@ *bd* ground) (bd-ap (aref (ps:@ cont children) 0) 0) (ps:@ *bd* baize) (ps:@ *t* baize)
+                          (ps:@ *bd* scene) scene (ps:@ *bd* table) nil (ps:@ st board) "wood"))
+                  (:catch (e) (rec e) (return-from board-tick))))
+               (let ((tbl (is-table)))
+                 ;; public-25: at table-top size the board stands on the park table, so the ground is no longer
+                 ;; the baize at table height: the lawn (colored by the sky) goes down to the floor, 7,580 units
+                 ;; below the board's top, and six times wider.  Set only when the size changes
+                 (when (and (ps:@ *bd* ground) (not (eql tbl (ps:@ *bd* table))))
+                   (setf (ps:@ *bd* table) tbl)
+                   (ps:try
+                    (progn
+                      (setf (ps:@ *bd* ground texture) nil (ps:@ *sky* key) nil)
+                      (let ((gt (aref (ps:@ cont children) 0)))
+                        ;; the lawn's own place kept as numbers: a field read back is the live field, which the
+                        ;; first set would change under it
+                        (when (and gt (ps:@ gt translation))
+                          (unless (eql (ps:@ *bd* gt-scene) scene)
+                            (let ((t0 (ps:@ gt translation)) (s0 (ps:@ gt scale)))
+                              (setf (ps:@ *bd* gt-scene) scene
+                                    (ps:@ *bd* gt0) (array (ps:@ t0 x) (ps:@ t0 y) (ps:@ t0 z) (ps:@ s0 x) (ps:@ s0 y) (ps:@ s0 z)))))
+                          (let ((g0 (ps:@ *bd* gt0)))
+                            (if tbl
+                                (setf (ps:@ gt translation) (vec 0 0 -7590) (ps:@ gt scale) (vec 6 6 1))
+                                (setf (ps:@ gt translation) (vec (aref g0 0) (aref g0 1) (aref g0 2))
+                                      (ps:@ gt scale) (vec (aref g0 3) (aref g0 4) (aref g0 5))))))))
+                    (:catch (e) (rec e)))
+                   (setf (ps:@ st board) (if tbl "wood, table" "wood, lawn")))))))))))
+ (ps:var *lt* (ps:create scene nil nodes (array)))
+ (setf (ps:@ st lights) 0 (ps:@ st light-mode) "" (ps:@ st headlight) nil)))
+   ;; section 8: the lighting, the texture guard, the sky box, the platform, skyTick, tick and its observer, vp and eye
+   (cs-ps
+    '(progn
+ ;; the lighting (public-14): the size heading's data-light, 'auto' unless the page's Lighting menu
+ ;; says otherwise.  Auto is the sun and fill on a desktop, and the sun ALONE, with some ambient,
+ ;; in the Quest browser: there the board and pieces came out black under the sun and fill
+ ;; (public-13), the headlight lit the pieces but grazed the board dark at a level gaze in a
+ ;; headset (public-14), and the Adreno GPU may mishandle more than one light.  Both at once
+ ;; washes a desktop out, so it is only a setting to try
+ (defun light-mode ()
+   (let* ((h (ps:chain document (get-element-by-id "chess-3d-size")))
+          (m (if h (or (ps:chain h (get-attribute "data-light")) "auto") "auto")))
+     (when (eql m "auto")
+       (setf m (if (ps:chain (ps:regex "/OculusBrowser|Quest/i") (test (or (ps:@ navigator user-agent) ""))) "sun1" "sun")))
+     (setf (ps:@ st light-mode) m)
+     m))
+ ;; X_ITE 16.2.0 sets x3d_TextureCoordinateGenerator[i].mode for every textured Shape
+ ;; (X3DSingleTextureCoordinateNode.setShaderUniforms); on the Quest's Adreno GPU the shader in use
+ ;; has no such uniform (a compiler drops uniforms a shader does not use), and the read threw
+ ;; 'Cannot read properties of undefined (reading mode)'.  Guarded once a page: where the uniform is
+ ;; missing the shader does not use it, so the call is skipped (public-15)
+ (setf (ps:@ st tex-gen-guard) "" (ps:@ st tex-gen-skips) 0)
+ (defun tex-gen-guard (scene)
+   (when (ps:@ st tex-gen-guard) (return-from tex-gen-guard))
+   (ps:try
+    (let* ((n (ps:chain scene (create-node "TextureCoordinate")))
+           (o (if (and n (ps:@ n get-value)) (ps:chain n (get-value)) nil))
+           (p o))
+      (ps:while (and p (not (ps:chain -object prototype has-own-property (call p "setShaderUniforms"))))
+        (setf p (ps:chain -object (get-prototype-of p))))
+      (unless p (setf (ps:@ st tex-gen-guard) "not found") (return-from tex-gen-guard))
+      (let ((f (ps:@ p set-shader-uniforms)))
+        (setf (ps:@ p set-shader-uniforms)
+              (lambda (gl shader i)
+                (block guard
+                  (let ((a (and shader (ps:@ shader x3d_-texture-coordinate-generator))))
+                    (when (or (not a) (not (aref a (or i 0))))
+                      (incf (ps:@ st tex-gen-skips))
+                      (return-from guard))
+                    (ps:chain f (apply this arguments))))))
+        (setf (ps:@ st tex-gen-guard) "on")))
+    (:catch (e) (setf (ps:@ st tex-gen-guard) (+ "error: " (and e (ps:@ e message)))))))
+ (defun light-tick ()
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (eql (typeof -x3-d) "undefined")) (return-from light-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from light-tick))
+       (unless (eql (ps:@ *lt* scene) scene)
+         (let ((nl 0))
+           (setf (ps:@ *lt* nodes) (array))
+           (ps:chain (array (array (array -0.35 -1 -0.45) 0.95) (array (array 0.5 -0.25 0.8) 0.45))
+                     (for-each (lambda (*l*)
+                                 (ps:try
+                                  (let ((dl (ps:chain scene (create-node "DirectionalLight"))))
+                                    (setf (ps:@ dl direction) (vec (aref (aref *l* 0) 0) (aref (aref *l* 0) 1) (aref (aref *l* 0) 2))
+                                          (ps:@ dl intensity) (aref *l* 1) (ps:@ dl global) t)
+                                    (ps:chain scene root-nodes (push dl))
+                                    (ps:chain *lt* nodes (push dl))
+                                    (incf nl))
+                                  (:catch (x) (rec x))))))
+           (setf (ps:@ *lt* scene) scene (ps:@ st lights) nl)))
+       ;; the modes: sun (the sun and fill, Gouraud), sun1 (the sun alone with some ambient: one light, for
+       ;; a GPU that mishandles more than one; Automatic in the Quest browser), phong (the sun and fill,
+       ;; lit per pixel), headlight, both
+       (tex-gen-guard scene)
+       (let* ((m (light-mode)) (two (or (eql m "sun") (eql m "phong") (eql m "both"))) (one (eql m "sun1")))
+         (ps:chain *lt* nodes
+                   (for-each (lambda (dl i)
+                               (let ((on (or two (and one (eql i 0)))))
+                                 (ps:try (unless (eql (ps:@ dl on) on) (setf (ps:@ dl on) on)) (:catch (e)))
+                                 (let ((amb (if (and one (eql i 0)) 0.35 0)))
+                                   (ps:try (unless (eql (ps:@ dl ambient-intensity) amb) (setf (ps:@ dl ambient-intensity) amb))
+                                           (:catch (e))))))))
+         (setf (ps:@ st lights-on) (if two 2 (if one 1 0)))
+         (let ((shade (if (eql m "phong") "PHONG" "GOURAUD")))
+           (ps:try (unless (eql (ps:chain v browser (get-browser-option "Shading")) shade)
+                     (ps:chain v browser (set-browser-option "Shading" shade)))
+                   (:catch (e))))))))
+ (defun sky-box (scene world)
+   (when (and (eql (ps:@ *skyg* scene) scene) (ps:@ *skyg* tf)) (return-from sky-box *skyg*))
+   (let* ((*h* 40000)
+          (*l* (lambda (p) (vec (* (aref p 0) *h*) (* (- (aref p 2)) *h*) (* (aref p 1) *h*))))
+          ;; corners in the scene's y-up root frame (front is -Z, toward Black), texture (0,0)(1,0)(1,1)(0,1);
+          ;; the world turns them z-up: (x,y,z) is (x,-z,y) in it
+          (*q* (array (array (array -1 -1 -1) (array 1 -1 -1) (array 1 1 -1) (array -1 1 -1))
+                      (array (array 1 -1 1) (array -1 -1 1) (array -1 1 1) (array 1 1 1))
+                      (array (array -1 -1 1) (array -1 -1 -1) (array -1 1 -1) (array -1 1 1))
+                      (array (array 1 -1 -1) (array 1 -1 1) (array 1 1 1) (array 1 1 -1))
+                      (array (array -1 1 -1) (array 1 1 -1) (array 1 1 1) (array -1 1 1))
+                      (array (array -1 -1 1) (array 1 -1 1) (array 1 -1 -1) (array -1 -1 -1))))
+          (tf (ps:chain scene (create-node "Transform"))))
+     (setf (ps:@ tf translation) (vec 0 0 1600) (ps:@ tf bbox-center) (vec 0 0 0) (ps:@ tf bbox-size) (vec 1 1 1))
+     (let ((aps (array)) (tex (array)))
+       (ps:chain *q*
+                 (for-each (lambda (q)
+                             (let ((sh (ps:chain scene (create-node "Shape"))) (ap (ps:chain scene (create-node "Appearance")))
+                                   (m (ps:chain scene (create-node "UnlitMaterial"))) (tx (ps:chain scene (create-node "ImageTexture")))
+                                   (fs (ps:chain scene (create-node "IndexedFaceSet"))) (co (ps:chain scene (create-node "Coordinate")))
+                                   (tc (ps:chain scene (create-node "TextureCoordinate"))))
+                               (setf (ps:@ co point) (ps:new (ps:chain -x3-d (-m-f-vec3f (funcall *l* (aref q 0)) (funcall *l* (aref q 1))
+                                                                                       (funcall *l* (aref q 2)) (funcall *l* (aref q 3)))))
+                                     (ps:@ tc point) (ps:new (ps:chain -x3-d (-m-f-vec2f (ps:new (ps:chain -x3-d (-s-f-vec2f 0 0)))
+                                                                                       (ps:new (ps:chain -x3-d (-s-f-vec2f 1 0)))
+                                                                                       (ps:new (ps:chain -x3-d (-s-f-vec2f 1 1)))
+                                                                                       (ps:new (ps:chain -x3-d (-s-f-vec2f 0 1))))))
+                                     (ps:@ fs coord) co (ps:@ fs tex-coord) tc
+                                     (ps:@ fs coord-index) (ps:new (ps:chain -x3-d (-m-f-int32 0 1 2 3 -1))) (ps:@ fs solid) false
+                                     (ps:@ tx repeat-s) false (ps:@ tx repeat-t) false (ps:@ m emissive-color) (col 1 1 1)
+                                     (ps:@ ap material) m (ps:@ sh appearance) ap (ps:@ sh geometry) fs)
+                               (ps:chain tf children (push sh))
+                               (ps:chain aps (push ap))
+                               (ps:chain tex (push tx))))))
+       (ps:chain world children (push tf))
+       (setf (ps:@ *skyg* scene) scene (ps:@ *skyg* tf) tf (ps:@ *skyg* aps) aps (ps:@ *skyg* tex) tex)
+       *skyg*)))
+ ;; every Background in the scene, wherever it stands (GWL's white one is not a root node), to a
+ ;; depth of 6; kept per scene, so the walk is done once
+ (ps:var *bgs* (ps:create scene nil list (array)))
+ (defun sky-bgs-off (scene v)
+   (unless (eql (ps:@ *bgs* scene) scene)
+     (let ((all (array)))
+       ;; walk calls itself, so it is bound before the function is made (a let's own init cannot see it)
+       (let ((walk nil))
+         (setf walk (lambda (n d)
+                      (block wk
+                        (when (or (not n) (> d 6)) (return-from wk))
+                        (let ((ty ""))
+                          (ps:try (setf ty (ps:chain n (get-node-type-name))) (:catch (e) (return-from wk)))
+                          (when (or (eql ty "Background") (eql ty "TextureBackground"))
+                            (when (< (ps:chain all (index-of n)) 0) (ps:chain all (push n)))
+                            (return-from wk))
+                          (let ((c nil))
+                            (ps:try (setf c (ps:@ n children)) (:catch (e)))
+                            (when c
+                              (dotimes (j (ps:@ c length)) (funcall walk (aref c j) (+ d 1)))))))))
+         (dotimes (i (ps:@ scene root-nodes length)) (funcall walk (aref (ps:@ scene root-nodes) i) 0)))
+       (setf (ps:@ *bgs* scene) scene (ps:@ *bgs* list) all)))
+   (let ((n 0))
+     (ps:chain *bgs* list (for-each (lambda (b)
+                                      (ps:try (progn (unless (eql (ps:@ b transparency) 1) (setf (ps:@ b transparency) 1))
+                                                     (incf n))
+                                              (:catch (e))))))
+     n))
+ ;; what stands under the board, by the sky's kind (data-sky's fifth word).  space (public-19): a
+ ;; round stone platform 7.6 m across, its top flush with the squares' undersides, now a 64-sided
+ ;; disc (public-20; the Cylinder was faceted); indoor (public-20): a round floor of the room's
+ ;; color whose rim fades into the sky's own floor; ar (passthrough, public-20): nothing, the real
+ ;; floor.  Each hides the lawn; at table-top size the baize stays, except in passthrough
+ (ps:var *pf* (ps:create scene nil sw nil floor-col nil on nil rgb ""))
+ (setf (ps:@ st platform) "")
+ (defun disc (scene rings n z side)
+   (let ((*p* (array)) (*i* (array)) (*a* (array)) (r nil))
+     (ps:chain *p* (push (vec 0 0 z)))
+     (ps:chain *a* (push (aref (aref rings 0) 1)))
+     (ps:chain rings (for-each (lambda (rg)
+                                 (dotimes (i n)
+                                   (let ((a (/ (* 2 pi i) n)))
+                                     (ps:chain *p* (push (vec (* (aref rg 0) (cos a)) (* (aref rg 0) (sin a)) z)))
+                                     (ps:chain *a* (push (aref rg 1))))))))
+     (dotimes (i n) (ps:chain *i* (push 0 (+ 1 i) (+ 1 (rem (+ i 1) n)) -1)))
+     (do ((k 1 (+ k 1))) ((>= k (ps:@ rings length)))
+       (let ((b0 (+ 1 (* (- k 1) n))) (b1 (+ 1 (* k n))))
+         (dotimes (i n)
+           (let ((j (rem (+ i 1) n)))
+             (ps:chain *i* (push (+ b0 i) (+ b1 i) (+ b1 j) (+ b0 j) -1))))))
+     (when side
+       (let ((top (+ 1 (* (- (ps:@ rings length) 1) n))) (base (ps:@ *p* length)))
+         (setf r (aref (aref rings (- (ps:@ rings length) 1)) 0))
+         (dotimes (i n)
+           (let ((a2 (/ (* 2 pi i) n)))
+             (ps:chain *p* (push (vec (* r (cos a2)) (* r (sin a2)) (- z side))))
+             (ps:chain *a* (push 1))))
+         (dotimes (i n)
+           (let ((j2 (rem (+ i 1) n)))
+             (ps:chain *i* (push (+ top i) (+ base i) (+ base j2) (+ top j2) -1))))))
+     (let ((fs (ps:chain scene (create-node "IndexedFaceSet"))) (co (ps:chain scene (create-node "Coordinate"))))
+       (setf (ps:@ co point) (ps:chain -reflect (construct (ps:@ -x3-d -m-f-vec3f) *p*))
+             (ps:@ fs coord) co
+             (ps:@ fs coord-index) (ps:chain -reflect (construct (ps:@ -x3-d -m-f-int32) *i*))
+             (ps:@ fs solid) false (ps:@ fs crease-angle) 0.5)
+       (ps:create fs fs alpha *a*))))
+ (defun disc-shape (scene d mat)
+   (let ((sh (ps:chain scene (create-node "Shape"))) (ap (ps:chain scene (create-node "Appearance"))))
+     (setf (ps:@ ap material) mat (ps:@ sh appearance) ap (ps:@ sh geometry) (ps:@ d fs))
+     sh))
+ (defun plat-step (scene world gnd k)
+   (let* ((w (ps:chain k (split " ") (filter -boolean))) (kind (or (aref w 4) "")) (tbl (is-table))
+          ;; public-25: at table-top size too, the platform or the floor stands under the table, moved down
+          ;; to the floor and ten times wider (PF.tf), set only when the size changes
+          (want (cond ((eql kind "ar") "ar") ((eql kind "space") "stone") ((eql kind "indoor") "floor") (t ""))))
+     (when (and (ps:@ *pf* tf) (not (eql (ps:@ *pf* tbl) tbl)))
+       (setf (ps:@ *pf* tbl) tbl)
+       (ps:try (setf (ps:@ *pf* tf translation) (if tbl (vec 0 0 (+ -7580 600)) (vec 0 0 0))
+                     (ps:@ *pf* tf scale) (if tbl (vec 10 10 10) (vec 1 1 1)))
+               (:catch (e) (rec e))))
+     (unless (eql (ps:@ *pf* scene) scene)
+       (setf (ps:@ *pf* on) nil (ps:@ *pf* scene) scene (ps:@ *pf* sw) nil (ps:@ *pf* tf) nil (ps:@ *pf* floor-col) nil (ps:@ *pf* rgb) "")
+       (ps:try
+        (let ((sw (ps:chain scene (create-node "Switch"))))
+          (setf (ps:@ sw which-choice) -1)
+          (let ((sm (ps:chain scene (create-node "Material"))))
+            (setf (ps:@ sm diffuse-color) (col 0.27 0.27 0.29) (ps:@ sm specular-color) (col 0.12 0.12 0.12))
+            (ps:chain sw children (push (disc-shape scene (disc scene (array (array 3800 1)) 64 -60 40) sm)))
+            (let ((fd (disc scene (array (array 3600 1) (array 6400 0)) 64 -58 0))
+                  (cc (ps:chain scene (create-node "ColorRGBA"))) (fm (ps:chain scene (create-node "Material"))))
+              (setf (ps:@ fd fs color) cc (ps:@ *pf* floor-col) (ps:create node cc alpha (ps:@ fd alpha)))
+              (ps:chain sw children (push (disc-shape scene fd fm)))
+              (let ((ptf (ps:chain scene (create-node "Transform"))))
+                (ps:chain ptf children (push sw))
+                (ps:chain world children (push ptf))
+                (setf (ps:@ *pf* tf) ptf (ps:@ *pf* tbl) nil (ps:@ *pf* sw) sw)))))
+        (:catch (e) (rec e))))
+     (when (and (eql want "floor") (ps:@ *pf* floor-col))
+       (let ((rgb (ps:chain w (slice 1 4) (join " "))))
+         (unless (eql rgb (ps:@ *pf* rgb))
+           (setf (ps:@ *pf* rgb) rgb)
+           (ps:try
+            (let ((c (ps:chain w (slice 1 4) (map -number))))
+              (setf (ps:@ *pf* floor-col node color)
+                    (ps:chain -reflect (construct (ps:@ -x3-d -m-f-color-r-g-b-a)
+                                                  (ps:chain *pf* floor-col alpha
+                                                            (map (lambda (al) (ps:new (ps:chain -x3-d (-s-f-color-r-g-b-a (aref c 0) (aref c 1) (aref c 2) al))))))))))
+            (:catch (e) (rec e))))))
+     (when (eql want (ps:@ *pf* on)) (return-from plat-step))
+     (setf (ps:@ *pf* on) want (ps:@ st platform) want)
+     (ps:try
+      (progn
+        (when (ps:@ *pf* sw)
+          (setf (ps:@ *pf* sw which-choice) (if (eql want "stone") 0 (if (eql want "floor") 1 -1))))
+        (let ((gm (sky-mat gnd 0)))
+          (when gm (setf (ps:@ gm transparency) (if want 1 0)))))
+      (:catch (e) (rec e)))))
+ (defun sky-tick ()
+   (let ((v (vp)))
+     (when (or (not v) (not (ps:@ v browser)) (eql (typeof -x3-d) "undefined")) (return-from sky-tick))
+     (let ((scene (ps:@ v browser current-scene)))
+       (unless scene (return-from sky-tick))
+       (let ((h (ps:chain document (get-element-by-id "chess-3d-size"))))
+         (unless h (return-from sky-tick))
+         (let* ((cb (ps:chain document (query-selector "#chess-3d-opts input[type=checkbox]")))
+                (wd (and (ps:@ v opts) (ps:@ v opts world-def))) (world nil))
+           (when wd (ps:try (setf world (ps:chain scene (get-named-node wd))) (:catch (e))))
+           (let ((gnd nil))
+             (ps:try (setf gnd (aref (ps:@ (aref (ps:@ (aref (ps:@ world children) 1) children) 0) children) 0)) (:catch (e)))
+             (unless gnd (return-from sky-tick))
+             (let ((*g* (sky-box scene world)))
+               (setf (ps:@ st sky-backgrounds-off) (sky-bgs-off scene v))
+               (let* ((k (if (and cb (ps:@ cb checked)) (or (ps:chain h (get-attribute "data-sky")) "") ""))
+                      (ar (eql (aref (ps:chain k (split " ") (filter -boolean)) 4) "ar")))
+                 (setf (ps:@ st ar) ar)
+                 ;; passthrough (public-20): no sky at all, and the headset button asks for immersive-ar (X_ITE's
+                 ;; XRSessionMode option); the mode changes only outside a headset session
+                 (let* ((s (if ar 1d-6 (if (and (xr-on) (is-table)) 10 1))) (sc (ps:@ *g* tf scale)))
+                   (when (or (not sc) (not (eql (ps:@ sc x) s))) (setf (ps:@ *g* tf scale) (vec s s s))))
+                 (let ((mode (if ar "IMMERSIVE_AR" "IMMERSIVE_VR")))
+                   (when (and (not (xr-on)) (not (eql (ps:@ st xr-mode) mode)))
+                     (ps:try (progn (ps:chain v browser (set-browser-option "XRSessionMode" mode))
+                                    (setf (ps:@ st xr-mode) mode))
+                             (:catch (e) (rec e)))))
+                 (plat-step scene world gnd k)
+                 (when (and (eql scene (ps:@ *sky* scene)) (eql k (ps:@ *sky* key))) (return-from sky-tick))
+                 (unless (eql scene (ps:@ *sky* scene))
+                   (setf (ps:@ *sky* mat) (sky-mat gnd 0) (ps:@ *sky* orig) nil)
+                   (when (ps:@ *sky* mat)
+                     (let ((c (ps:@ *sky* mat diffuse-color)))
+                       (setf (ps:@ *sky* orig) (array (ps:@ c r) (ps:@ c g) (ps:@ c b))))))
+                 (let ((a (ps:chain k (split " ") (filter -boolean))))
+                   (setf (ps:@ *sky* scene) scene (ps:@ *sky* key) k (ps:@ st sky) "")
+                   (ps:chain *g* aps (for-each (lambda (ap) (setf (ps:@ ap texture) nil))))
+                   (cond ((and (>= (ps:@ a length) 4) (not ar))
+                          (when (ps:@ *sky* mat)
+                            (setf (ps:@ *sky* mat diffuse-color) (ps:new (ps:chain -x3-d (-s-f-color (+ (aref a 1)) (+ (aref a 2)) (+ (aref a 3)))))))
+                          (sky-cut (aref a 0)
+                                   (lambda (u)
+                                     (unless (or (not u) (not (eql (ps:@ *sky* scene) scene)) (not (eql (ps:@ *sky* key) k)))
+                                       (ps:try
+                                        (progn
+                                          (dotimes (i 6)
+                                            (setf (ps:@ (aref (ps:@ *g* tex) i) url) (ps:new (ps:chain -x3-d (-m-f-string (aref u i))))
+                                                  (ps:@ (aref (ps:@ *g* aps) i) texture) (aref (ps:@ *g* tex) i)))
+                                          (setf (ps:@ st sky) (aref a 0)))
+                                        (:catch (e) (rec e)))))))
+                         ((and (ps:@ *sky* mat) (ps:@ *sky* orig))
+                          (setf (ps:@ *sky* mat diffuse-color)
+                                (ps:new (ps:chain -x3-d (-s-f-color (aref (ps:@ *sky* orig) 0) (aref (ps:@ *sky* orig) 1) (aref (ps:@ *sky* orig) 2))))))))))))))))
+ (defun tick ()
+   (ps:try (unless (xr-on) (hide-x-r)) (:catch (e) (rec e)))
+   (ps:try (fps-tick) (:catch (e) (rec e)))
+   (ps:try (nav-tick) (:catch (e) (rec e)))
+   (ps:try (light-tick) (:catch (e) (rec e)))
+   (ps:try (view-tick) (:catch (e) (rec e)))
+   (ps:try (coord-tick) (:catch (e) (rec e)))
+   (ps:try (board-tick) (:catch (e) (rec e)))
+   (ps:try (diag-tick) (:catch (e) (rec e)))
+   (ps:try (seat-tick) (:catch (e) (rec e)))
+   (ps:try (sky-tick) (:catch (e) (rec e)))
+   (ps:try (panel-wait) (:catch (e) (rec e)))
+   (ps:try (piece-tick) (:catch (e) (rec e)))
+   (ps:try (refresh) (:catch (e) (rec e))))
+ (ps:var mo-q false)
+ (ps:try
+  (ps:chain (ps:new (-mutation-observer
+                     (lambda (rs)
+                       (unless (ps:chain rs (every (lambda (r)
+                                                     (let ((tg (ps:@ r target)))
+                                                       (and tg (ps:@ tg closest) (ps:chain tg (closest "#chess-3d-error,#chess-3d-fps")))))))
+                         (unless mo-q
+                           (setf mo-q t)
+                           (set-timeout (lambda () (setf mo-q false) (tick)) 0))))))
+            (observe (ps:@ document body)
+                     (ps:create subtree t child-list t attributes t attribute-filter (array "data-dests" "data-k" "data-c"))))
+  (:catch (e) (ps:chain console (warn "chess3d observer" e))))
+ (defun vp ()
+   (let ((g (ps:@ window *gwl_xite*)))
+     (when (or (not g) (not (ps:@ g viewports))) (return-from vp nil))
+     (let* ((v (ps:@ g viewports))
+            (ks (if (ps:chain -array (is-array v)) nil (ps:chain -object (keys v))))
+            (l (if ks (ps:chain ks (map (lambda (k) (aref v k)))) v)))
+       (dotimes (i (ps:@ l length))
+         (when (and (aref l i) (ps:@ (aref l i) browser))
+           (setf *vpid* (if (not (eql (ps:@ (aref l i) id) undefined)) (ps:@ (aref l i) id) (if ks (aref ks i) i)))
+           (return-from vp (aref l i))))
+       nil)))
+ (defun eye ()
+   (let ((g (ps:@ window *gwl_xite*)))
+     (when (or (not g) (not (eql (typeof (ps:@ g pose)) "function"))) (return-from eye nil))
+     (let ((p nil))
+       (ps:try (setf p (ps:chain g (pose *vpid*))) (:catch (e) (return-from eye nil)))
+       (when (or (not p) (not (ps:@ p position))) (return-from eye nil))
+       (let* ((q (ps:@ p position))
+              (qx (if (not (eql (ps:@ q x) undefined)) (ps:@ q x) (aref q 0)))
+              (qy (if (not (eql (ps:@ q y) undefined)) (ps:@ q y) (aref q 1)))
+              (qz (if (not (eql (ps:@ q z) undefined)) (ps:@ q z) (aref q 2)))
+              (*e* (ps:create x qx y (- qz) z qy))
+              (tb (ps:chain document (query-selector ".chess-board"))))
+         (when (and tb (eql (ps:chain tb (get-attribute "data-side")) "black"))
+           (setf (ps:@ *e* x) (- (ps:@ *e* x)) (ps:@ *e* y) (- (ps:@ *e* y))))
+         *e*))))))
+   ;; the furniture and the stone board (public-25)
    (cs-ps
     '(progn
  ;; public-25: outdoors the board is stone and, at table-top size, stands on a stone park table
@@ -3746,9 +4875,9 @@ function eye(){var g=window.GWL_XITE;if(!g||typeof g.pose!=='function'){return n
              (stone-board sc cont (aref tx 0) (aref tx 1) outdoor)
              (furniture sc cont (aref tx 0) (aref tx 1) outdoor (and (is-table) (not ar)))))))))
  (set-interval (lambda () (ps:try (fu-tick) (:catch (e) (rec e)))) 300)))
-   "
-setInterval(tick,300);
-})();"))
+   ;; the page's own tick, every 300 ms
+   (cs-ps '(set-interval tick 300))
+   "})();"))
 
 (defparameter *cs-page-body-js*
   (cs-ps
