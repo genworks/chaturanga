@@ -2653,15 +2653,23 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
          (defun unmark ()
            (ps:chain marked
                      (for-each (lambda (x)
-                                 (ps:try (progn (setf (ps:@ x m diffuse-color) (col (ps:@ x r) (ps:@ x g) (ps:@ x b)))
+                                 ;; public-24: a textured piece's base color is its material's chessBase
+                                 ;; (white, or the cut's shade), set by the piece-texture script, perhaps
+                                 ;; after this mark was made
+                                 (ps:try (progn (setf (ps:@ x m diffuse-color)
+                                                      (let ((b (ps:@ x m chess-base)))
+                                                        (if b
+                                                            (col (aref b 0) (aref b 1) (aref b 2))
+                                                            (col (ps:@ x r) (ps:@ x g) (ps:@ x b)))))
                                                 (setf (ps:@ x m emissive-color) (col 0 0 0)))
                                          (:catch (e) nil)))))
            (setf marked (array) marked-nodes (array)))
          (defun mark (n w)
            (ps:chain (shapes n (array))
                      (for-each (lambda (s)
-                                 (let* ((m (ps:@ s appearance material)) (d (ps:@ m diffuse-color)))
-                                   (ps:chain marked (push (ps:create :m m :r (ps:@ d r) :g (ps:@ d g) :b (ps:@ d b) :w w))))))))
+                                 (let* ((m (ps:@ s appearance material)) (d (ps:@ m diffuse-color))
+                                        (b (or (ps:@ m chess-base) (array (ps:@ d r) (ps:@ d g) (ps:@ d b)))))
+                                   (ps:chain marked (push (ps:create :m m :r (aref b 0) :g (aref b 1) :b (aref b 2) :w w))))))))
          (defun glow (a)
            (ps:chain marked
                      (for-each (lambda (x)
@@ -2906,6 +2914,12 @@ function nobody(){PM=[];for(var i=0;i<64;i++){PM.push(null);}}
 st.node=function(i){var e=PM&&PM[i];return e?e.n:null;};
 st.uvOf=function(i){var e=PM&&PM[i];if(!e||!PMESH){return null;}var K=kindData(PMESH,e.k);
  return K?K.groups.map(function(g){return g.t;}).concat(K.shaded.map(function(g){return g.t;})):null;};
+/* public-24, for the pieces' textures: the piece's side ('w' or 'b'), and each Shape's shade in the
+   same order (1 for a group, a cut's own shade), from the build itself, not from a material the check
+   cue may have tinted */
+st.sideOf=function(i){var e=PM&&PM[i];return e?e.c:null;};
+st.shadeOf=function(i){var e=PM&&PM[i];if(!e||!PMESH){return null;}var K=kindData(PMESH,e.k);
+ return K?K.groups.map(function(){return 1;}).concat(K.shaded.map(function(g){return g.shade||1;})):null;};
 function go(f,t){var bs=document.querySelectorAll('.chess-moves button');var b=null;
  for(var i=0;i<bs.length;i++){if(bs[i].getAttribute('data-mv')===f+'-'+t){b=bs[i];break;}}
  if(!b){return false;}
@@ -3805,6 +3819,132 @@ open-weights model (FLUX.2 klein 4B, Apache-2.0); the seeded ones are credited."
 for the light squares, walnut for the dark, mahogany for the border, green baize for the
 ground at table-top size.  The page's script puts them on the board's boxes.")
 
+;;; public-24: the pieces' textures.  Two atlas files, one per side, each 1024 x 2048: the indoor
+;;; material on top, the outdoor one below (White boxwood over carrara, Black walnut over
+;;; nero-marquina with its levels lifted, out = 46 + 0.82 v); each half holds its material tiled
+;;; K x K (wood 4, stone 3), so a tile is about 350 mm (wood) or 467 mm (stone) on a piece.
+;;; Outdoor skies take the stone, indoor ones (the starship bridge, passthrough, no sky) the wood.
+;;; The size heading's data-tex gives the two files and the mode; the script below binds them.
+(defparameter *cs-piece-tex-files* '("pieces-white.jpg" "pieces-black.jpg")
+  "The pieces' texture atlases (public-24), made by tmp-shots/chess-lab/mkatlas.js.")
+
+(defun cs-tex-indoor? (key)
+  "True for a sky the pieces take their indoor (wood) texture under: a set of kind :indoor,
+passthrough (:ar), or no sky."
+  (let ((s (assoc key *cs-skies* :test #'equal)))
+    (or (null s) (member (fourth s) '(:indoor :ar)))))
+
+(defun cs-tex-data (key)
+  "The size heading's data-tex for sky KEY: the White and the Black atlas's addresses, then
+indoor or outdoor."
+  (cs-amp (format nil "~{~a~^ ~} ~:[outdoor~;indoor~]"
+                  (mapcar #'cs-sky-url *cs-piece-tex-files*) (cs-tex-indoor? key))))
+
+;;; The pieces' textures in the browser (public-24).  Every 300 ms: for each piece on the board
+;;; (window.chess3d's node and uvOf, its Shapes in the order built), any Shape not bound for the
+;;; present scene and mode gets its side's ImageTexture (one a scene) and a TextureCoordinate from
+;;; the mesh's kept (u v), lengths along the surface in about mm.  u runs round the piece: it is
+;;; scaled to a whole number of tiles round each Shape, so the seam closes (repeatS on).  v runs
+;;; up the profile, at most 1,334 mm: it is laid inside the mode's half of the atlas, inset 4 px
+;;; from the half's edges (repeatT off), so no Shape reads the other material.  A sky switch
+;;; changes only the coordinates.  The side and each Shape's shade come from the build
+;;; (window.chess3d's sideOf and shadeOf).  The material's diffuse goes to the shade (1, or a cut's
+;;; 0.45), kept as its chessBase, which the check cue restores to; a material the cue has tinted
+;;; (its red emissive on) keeps the cue's diffuse.  window.chessTex is its state, for probes.
+(defparameter *cs-piece-tex-js*
+  (cs-ps
+   '((lambda ()
+       (let ((tx (ps:create :mode nil :applied 0 :shapes 0 :rebinds 0 :err "" :scene nil))
+             (nodes (ps:create)) (cur-scene nil)
+             (lv 1400) (e (/ 4 2048)))
+         (setf (ps:@ window chess-tex) tx)
+         (defun vp ()
+           (let ((g (ps:@ window -g-w-l_-x-i-t-e)))
+             (when (and g (ps:@ g viewports))
+               (let* ((v (ps:@ g viewports))
+                      (l (if (ps:chain -array (is-array v))
+                             v
+                             (ps:chain -object (keys v) (map (lambda (k) (aref v k)))))))
+                 (dotimes (i (ps:@ l length))
+                   (when (and (aref l i) (ps:@ (aref l i) browser))
+                     (return-from vp (aref l i))))))
+             nil))
+         (defun shapes-of (n out)
+           (let ((ty (ps:chain n (get-node-type-name))))
+             (cond ((eql ty "Shape") (ps:chain out (push n)))
+                   ((or (eql ty "Transform") (eql ty "Group"))
+                    (dotimes (i (ps:@ n children length))
+                      (shapes-of (aref (ps:@ n children) i) out)))))
+           out)
+         (defun spec ()
+           (let* ((h (ps:chain document (get-element-by-id "chess-3d-size")))
+                  (a (if h (ps:chain (or (ps:chain h (get-attribute "data-tex")) "") (split " ")) (array))))
+             (if (eql (ps:@ a length) 3)
+                 (ps:create :w (aref a 0) :b (aref a 1) :mode (aref a 2))
+                 nil)))
+         (defun texture (sc url)
+           (unless (eql sc cur-scene)
+             (setf cur-scene sc nodes (ps:create)))
+           (or (aref nodes url)
+               (let ((t1 (ps:chain sc (create-node "ImageTexture"))))
+                 (setf (ps:@ t1 url) (ps:new (ps:chain -x3-d (-m-f-string url)))
+                       (ps:@ t1 repeat-s) t
+                       (ps:@ t1 repeat-t) false
+                       (aref nodes url) t1)
+                 t1)))
+         (defun coords (uv indoor)
+           (let* ((k (if indoor 4 3)) (tile (/ lv k)) (umax 0)
+                  (base (if indoor 0.5 0)) (span (- 0.5 (* 2 e)))
+                  (mf (ps:new (ps:chain -x3-d (-m-f-vec2f)))))
+             (do ((a 0 (+ a 2))) ((>= a (ps:@ uv length)))
+               (when (> (aref uv a) umax) (setf umax (aref uv a))))
+             (let ((ku (if (> umax 0)
+                           (/ (/ (max 1 (ps:chain -math (round (/ umax tile)))) umax) k)
+                           (/ 1 lv))))
+               (do ((a 0 (+ a 2))) ((>= a (ps:@ uv length)))
+                 (ps:chain mf (push (ps:new (ps:chain -x3-d (-s-f-vec2f (* (aref uv a) ku)
+                                                                        (+ base e (* span (min 1 (/ (aref uv (+ a 1)) lv))))))))))
+               mf)))
+         (defun bind ()
+           (let ((s (spec)) (st (ps:@ window chess3d)) (v (vp)))
+             (when (and s st (ps:@ st node) (ps:@ st uv-of) v (ps:@ v browser current-scene))
+               (let ((sc (ps:@ v browser current-scene)) (indoor (eql (ps:@ s mode) "indoor")))
+                 (unless (eql (ps:@ tx mode) (ps:@ s mode))
+                   (when (ps:@ tx mode) (incf (ps:@ tx rebinds)))
+                   (setf (ps:@ tx mode) (ps:@ s mode)))
+                 (dotimes (i 64)
+                   (let ((n (ps:chain st (node i))) (uvs (ps:chain st (uv-of i))))
+                     (when (and n uvs (ps:@ st side-of) (ps:@ st shade-of))
+                       (let* ((sh (shapes-of n (array))) (body (aref sh 0)))
+                         (when (and body (not (and (eql (ps:@ body chess-tex-mode) (ps:@ s mode))
+                                                   (eql (ps:@ body chess-tex-scene) sc))))
+                           ;; the side and the shades from the build (sideOf, shadeOf), never from a
+                           ;; material, which the check cue may have tinted
+                           (let ((white (eql (ps:chain st (side-of i)) "w"))
+                                 (shades (or (ps:chain st (shade-of i)) (array))))
+                             (dotimes (j (min (ps:@ sh length) (ps:@ uvs length)))
+                               (let* ((x (aref sh j)) (uv (aref uvs j)) (m (ps:@ x appearance material))
+                                      (shade (or (aref shades j) 1)))
+                                 (when uv
+                                   (let ((tc (ps:chain sc (create-node "TextureCoordinate"))))
+                                     (setf (ps:@ tc point) (coords uv indoor)
+                                           (ps:@ x geometry tex-coord) tc
+                                           (ps:@ x appearance texture) (texture sc (if white (ps:@ s w) (ps:@ s b)))))
+                                   ;; the diffuse to the shade, unless the check cue has it tinted (its red
+                                   ;; emissive on): then the cue restores to chessBase when it lets go
+                                   (unless (> (ps:@ m emissive-color r) 0.01)
+                                     (setf (ps:@ m diffuse-color) (ps:new (ps:chain -x3-d (-s-f-color shade shade shade)))))
+                                   (setf (ps:@ m chess-base) (array shade shade shade))
+                                   (incf (ps:@ tx shapes)))))
+                             (setf (ps:@ body chess-tex-mode) (ps:@ s mode)
+                                   (ps:@ body chess-tex-scene) sc)
+                             (incf (ps:@ tx applied))))))))))))
+         (set-interval (lambda ()
+                         (ps:try (bind)
+                                 (:catch (x) (setf (ps:@ tx err) (+ "" (or (ps:@ x message) x))))))
+                       300)))))
+  "The pieces' textures (public-24), in Parenscript.")
+
 (defparameter *cs-piece-files* '((:fine . "pieces-fine.json") (:coarse . "pieces-coarse.json"))
   "The pieces' meshes by detail (public-18): (cs-piece-json DETAIL) written to the file, which
 the lab's files door serves; cs-write-piece-files in piece-files.lisp makes them in-house.")
@@ -3853,10 +3993,12 @@ writes attributes as they are); empty for no sky."
 (define-object app (datastar-mixin prompt-lab:web-app)
   :input-slots
   ((title "Chess")
-   ;; the skies, the landing's picture of the 3D board, the board's textures and the pieces'
-   ;; meshes, shown to the browser by the lab's files door (at most 24 files and 10 MB a
-   ;; deployment: 15 files, about 4.68 MB)
-   (public-files (append (cs-sky-files) (list "chess-3d.jpg" *cs-sky-thumbs*) *cs-board-files* (mapcar #'cdr *cs-piece-files*)))
+   ;; the skies, the landing's picture of the 3D board, the sky tiles' sprite, the board's
+   ;; textures, the pieces' meshes and (public-24) their texture atlases, shown to the browser
+   ;; by the lab's files door (at most 24 files and 10 MB a deployment: 23 files, 8,041,938
+   ;; bytes, sky-atlas-24)
+   (public-files (append (cs-sky-files) (list "chess-3d.jpg" *cs-sky-thumbs*) *cs-board-files* (mapcar #'cdr *cs-piece-files*)
+                         *cs-piece-tex-files*))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -4154,6 +4296,7 @@ writes attributes as they are); empty for no sky."
         (:script (str *cs-board-js*))
         (:script (str *cs-3d-js*))
         (:script (str *cs-cue-js*))
+        (:script (str *cs-piece-tex-js*))
         (:script (str *cs-menu-js*)))))
    (show-3d-form
     ;; the board's switch: the 3D board or the flat one, in the same place (public-16)
@@ -4195,6 +4338,8 @@ writes attributes as they are); empty for no sky."
            ;; the pieces' meshes (cs-piece-json), fine then coarse, and the detail the
            ;; script builds them at; none for a watcher past the 3D cap
            :data-pieces (if (the watch-3d-blocked) "" (cs-piece-data))
+           ;; public-24: the pieces' texture atlases and the sky's mode (indoor or outdoor)
+           :data-tex (if (the watch-3d-blocked) "" (cs-tex-data (the sky-control value)))
            :data-detail (if (equal (the detail-control value) "coarse") "coarse" "fine")
            ;; public-21: the camera chosen in the menu, for its buttons
            :data-camera (the camera)
