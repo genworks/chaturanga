@@ -2347,7 +2347,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                                   (when (cell (ps:@ e target))
                                                     (ps:chain e (prevent-default))))))
          ;; an arriving move slides: the board as last seen, compared with the board now
-         (let ((anim (setf (ps:@ window chess2d) (ps:create :anim false :runs 0)))
+         (let ((anim (setf (ps:@ window chess2d) (ps:create :anim false :runs 0 :hops 0)))
                (last-seen nil) (copies (array)) (hidden (array)) (anim-t nil) (lq false))
            (defun snap ()
              (let ((tb (ps:chain document (query-selector "table.chess-board"))))
@@ -2462,7 +2462,16 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                        (ps:chain h (get-bounding-client-rect))
                                        (setf (ps:@ h style transition) "left 1500ms ease-in-out,top 1500ms ease-in-out"
                                              (ps:@ h style left) (+ (ps:@ q x) "px")
-                                             (ps:@ h style top) (+ (ps:@ q y) "px"))))))))
+                                             (ps:@ h style top) (+ (ps:@ q y) "px"))
+                                       ;; public-28: a knight hops on the flat board too -- up and back
+                                       ;; in size, seen from above -- as it jumps on the 3D board
+                                       (when (and (ps:@ h animate)
+                                                  (eql (ps:chain (ps:@ (aref (ps:@ prev sq) (ps:@ m from)) p) (char-at 1)) "N"))
+                                         (incf (ps:@ anim hops))
+                                         (ps:chain h (animate (array (ps:create :transform "translate(-50%,-50%) scale(1)")
+                                                                     (ps:create :transform "translate(-50%,-50%) scale(1.6)" :offset 0.5)
+                                                                     (ps:create :transform "translate(-50%,-50%) scale(1)"))
+                                                              (ps:create :duration 1500 :easing "ease-in-out"))))))))))
                              (ps:chain
                               left
                               (for-each
@@ -2658,6 +2667,8 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
              (marked (array)) (marked-nodes (array))
              (cue (ps:create :on t :check "" :checkers "" :ply "" :chimes 0 :marked 0)))
          (setf (ps:@ window chess-cue) cue)
+         ;; public-28: whether the cue holds material M (the 3D opponent-move pulse leaves it alone)
+         (setf (ps:@ cue holds) (lambda (m) (ps:chain marked (some (lambda (x) (= (ps:@ x m) m))))))
          (defun col (r g b) (ps:new ((ps:@ -x3-d -s-f-color) r g b)))
          ;; the speaker button
          (defun stored-on ()
@@ -2806,6 +2817,8 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
    (cs-ps
     '(progn
  (ps:var *sq* 600)
+ ;; public-28: the knight's jump, 1.5 times the tallest piece (the king, 1,256 mm at park size)
+ (ps:var *jump* 1884)
  (ps:var *key* "chess3d")
  (ps:var *vpid* nil)
  (ps:var st (setf (ps:@ window chess3d)
@@ -3048,9 +3061,13 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
            (ps:chain moves (for-each (lambda (m)
                                        (let ((fx (sq-x (ps:@ m from))) (fy (sq-y (ps:@ m from)))
                                              (tx (sq-x (ps:@ m to))) (ty (sq-y (ps:@ m to))))
+                                         ;; public-28: the knight jumps -- up fast, across, down -- clearing the
+                                         ;; tallest piece (*jump*); the others slide along the board
                                          (setf (ps:@ m e n translation)
-                                               (vec (+ fx (* (- tx fx) u)) (+ fy (* (- ty fy) u))
-                                                    (if (eql (ps:@ m e k) "N") (* 600 (sin (* pi u))) 0)))))))
+                                               (if (eql (ps:@ m e k) "N")
+                                                   (let ((s (* u u (- 3 (* 2 u)))))
+                                                     (vec (+ fx (* (- tx fx) s)) (+ fy (* (- ty fy) s)) (* *jump* (sin (* pi u)))))
+                                                   (vec (+ fx (* (- tx fx) u)) (+ fy (* (- ty fy) u)) 0)))))))
            (if (< u 1) (request-animation-frame step) (finish)))))
      (request-animation-frame step)
      (set-timeout (lambda () (when (eql anim-job job) (finish))) (+ ms 300))))
@@ -3107,7 +3124,10 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
        (when anim
          (let* ((tbp (ps:chain document (query-selector "table.chess-board")))
                 (own (and tbp (eql (parse-int (ps:chain tbp (get-attribute "data-ply")) 10) (ps:@ window chess-own-ply)))))
-           (animate moves gone (if own 400 1500))))
+           ;; public-28: one's own knight jumps in 0.8 s (a 1.9 m arc in 0.4 s is a blink)
+           (animate moves gone (cond ((not own) 1500)
+                                     ((ps:chain moves (some (lambda (m) (eql (ps:@ m e k) "N")))) 800)
+                                     (t 400)))))
        (setf (ps:@ st unbuilt) (ps:@ needs length)))))
  ))
    ;; section 3: the pieces built from the mesh files, the probes, a move from the board, the drag
@@ -3866,6 +3886,7 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
    (let ((h (ps:chain document (get-element-by-id "chess-3d-size"))))
      (and (if h t false) (eql (ps:chain (or (ps:chain h (get-attribute "data-xr")) "") (index-of "0.0001")) 0))))
  (defun xr-frame (sess tm f)
+   (setf lm-sess sess)
    (ps:try (fps-count sess tm) (:catch (e) (rec e)))
    ;; foveation on the layer the session actually draws into (public-15: the layer's constructor,
    ;; wrapped, was never called on the Quest; foveation read null)
@@ -4740,6 +4761,7 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
    (ps:try (sky-tick) (:catch (e) (rec e)))
    (ps:try (panel-wait) (:catch (e) (rec e)))
    (ps:try (piece-tick) (:catch (e) (rec e)))
+   (ps:try (lm-tick) (:catch (e) (rec e)))
    (ps:try (refresh) (:catch (e) (rec e))))
  (ps:var mo-q false)
  (ps:try
@@ -4780,6 +4802,116 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
          (when (and tb (eql (ps:chain tb (get-attribute "data-side")) "black"))
            (setf (ps:@ *e* x) (- (ps:@ *e* x)) (ps:@ *e* y) (- (ps:@ *e* y))))
          *e*))))))
+   ;; section 9 (public-28): the last move's marks and the opponent's move made plain
+   (cs-ps
+    '(progn
+ ;; The last move (the table's data-last, its from and to) marked on the board: two amber squares
+ ;; under the selection's yellow.  An opponent's move -- any move, for a watcher -- comes in
+ ;; bright and fades over 3 s to the quiet mark that stays until the next move; its piece pulses
+ ;; twice over 1.2 s (emissive amber; a material the check cue holds is left to the cue); and in a
+ ;; headset each controller gives a short buzz, unless the speaker button is off.  st.last,
+ ;; st.lastBright, st.pulses, st.buzzes and st.buzzTries are for probes.
+ (ps:var *lm* (ps:create scene nil marks nil key "" ply nil t0 0 bright false running false))
+ (ps:var lm-sess nil)
+ (ps:var lm-pulse nil)
+ (setf (ps:@ st last) "" (ps:@ st last-bright) false (ps:@ st pulses) 0 (ps:@ st buzzes) 0 (ps:@ st buzz-tries) 0)
+ (defun lm-mark (sc)
+   (let ((sw (ps:chain sc (create-node "Switch"))) (tf (ps:chain sc (create-node "Transform")))
+         (s (ps:chain sc (create-node "Shape"))) (a (ps:chain sc (create-node "Appearance")))
+         (m (ps:chain sc (create-node "Material"))) (b (ps:chain sc (create-node "Box"))))
+     (setf (ps:@ sw which-choice) -1
+           (ps:@ m diffuse-color) (col 1 0.72 0.2) (ps:@ m transparency) 0.55
+           (ps:@ a material) m (ps:@ b size) (vec 560 560 12) (ps:@ s appearance) a (ps:@ s geometry) b
+           (ps:@ tf translation) (vec 0 0 8))
+     (ps:chain tf children (push s))
+     (ps:chain sw children (push tf))
+     (ps:chain -p-cont children (push sw))
+     (ps:create sw sw tf tf mat m)))
+ (defun lm-marks ()
+   ;; made once a scene, in the board's container beside the pieces
+   (unless (and (ps:@ *lm* marks) (eql (ps:@ *lm* scene) *ps*))
+     (setf (ps:@ *lm* marks) (array (lm-mark *ps*) (lm-mark *ps*))
+           (ps:@ *lm* scene) *ps* (ps:@ *lm* key) "" (ps:@ *lm* ply) nil (ps:@ *lm* bright) false))
+   (ps:@ *lm* marks))
+ (defun lm-shade (k)
+   ;; K 1 is the bright mark, 0 the quiet one
+   (dolist (mk (ps:@ *lm* marks))
+     (setf (ps:@ mk mat transparency) (- 0.55 (* 0.4 k))
+           (ps:@ mk mat emissive-color) (col (* 0.6 k) (* 0.42 k) (* 0.1 k))))
+   (setf (ps:@ st last-bright) (> k 0)))
+ (defun lm-shapes (n out)
+   (let ((ty (ps:chain n (get-node-type-name))))
+     (cond ((eql ty "Shape") (ps:chain out (push n)))
+           ((or (eql ty "Transform") (eql ty "Group"))
+            (dotimes (i (ps:@ n children length)) (lm-shapes (aref (ps:@ n children) i) out)))))
+   out)
+ (defun lm-held (m)
+   (let ((cue (ps:@ window chess-cue)))
+     (if (and cue (ps:@ cue holds) (ps:chain cue (holds m))) t false)))
+ (defun lm-pulse-start (sq)
+   (let ((n (ps:chain st (node sq))))
+     (when n
+       (setf lm-pulse (ps:create mats (ps:chain (lm-shapes n (array)) (map (lambda (s) (ps:@ s appearance material))))
+                                 t0 (ps:chain performance (now))))
+       (incf (ps:@ st pulses)))))
+ (defun lm-frame ()
+   (let ((now (ps:chain performance (now))) (more false))
+     (when lm-pulse
+       (let ((u (/ (- now (ps:@ lm-pulse t0)) 1200)))
+         (if (>= u 1)
+             (progn
+               (dolist (m (ps:@ lm-pulse mats)) (unless (lm-held m) (setf (ps:@ m emissive-color) (col 0 0 0))))
+               (setf lm-pulse nil))
+             ;; sin(2 pi u) squared: two pulses in the 1.2 s
+             (let ((k (* 0.55 (expt (sin (* 2 pi u)) 2))))
+               (dolist (m (ps:@ lm-pulse mats)) (unless (lm-held m) (setf (ps:@ m emissive-color) (col k (* 0.7 k) (* 0.18 k)))))
+               (setf more t)))))
+     (when (ps:@ *lm* bright)
+       (let ((u (/ (- now (ps:@ *lm* t0)) 3000)))
+         (if (>= u 1)
+             (progn (lm-shade 0) (setf (ps:@ *lm* bright) false))
+             (progn (lm-shade (- 1 u)) (setf more t)))))
+     (if more (request-animation-frame lm-frame) (setf (ps:@ *lm* running) false))))
+ (defun lm-buzz ()
+   (let ((cue (ps:@ window chess-cue)))
+     (when (and lm-sess (xr-on) (not (and cue (eql (ps:@ cue on) false))))
+       (let ((ss (or (ps:@ lm-sess input-sources) (array))))
+         (dotimes (i (ps:@ ss length))
+           (let* ((g (ps:@ (aref ss i) gamepad))
+                  (h (and g (ps:@ g haptic-actuators) (aref (ps:@ g haptic-actuators) 0))))
+             (incf (ps:@ st buzz-tries))
+             (when (and h (ps:@ h pulse))
+               (ps:try (progn (ps:chain h (pulse 0.4 60)) (incf (ps:@ st buzzes))) (:catch (e) nil)))))))))
+ (defun lm-tick ()
+   (unless (xr-on) (setf lm-sess nil))
+   (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+     (when (and tb *ps* -p-cont (shown3d))
+       (let* ((marks (lm-marks))
+              (last (or (ps:chain tb (get-attribute "data-last")) ""))
+              (ply (ps:chain tb (get-attribute "data-ply")))
+              (key (+ ply "|" last)))
+         (unless (eql key (ps:@ *lm* key))
+           (let ((prev (ps:@ *lm* ply)) (a (ps:chain last (split " ") (filter -boolean))))
+             (setf (ps:@ *lm* key) key (ps:@ *lm* ply) ply (ps:@ st last) last)
+             (if (not (eql (ps:@ a length) 2))
+                 (progn (dolist (mk marks) (set-sw (ps:@ mk sw) false))
+                        (setf (ps:@ *lm* bright) false))
+                 (let ((fresh (and (not (eql prev nil)) (eql (parse-int ply 10) (+ (parse-int prev 10) 1))))
+                       (own (eql (parse-int ply 10) (ps:@ window chess-own-ply))))
+                   (dotimes (j 2)
+                     (let ((q (parse-int (aref a j) 10)))
+                       (setf (ps:@ (aref marks j) tf translation) (vec (sq-x q) (sq-y q) 8))
+                       (set-sw (ps:@ (aref marks j) sw) t)))
+                   (if (and fresh (not own))
+                       (progn
+                         (setf (ps:@ *lm* bright) t (ps:@ *lm* t0) (ps:chain performance (now)))
+                         (lm-shade 1)
+                         (lm-pulse-start (parse-int (aref a 1) 10))
+                         (lm-buzz)
+                         (unless (ps:@ *lm* running)
+                           (setf (ps:@ *lm* running) t)
+                           (request-animation-frame lm-frame)))
+                       (progn (setf (ps:@ *lm* bright) false) (lm-shade 0)))))))))))))
    ;; the furniture and the stone board (public-25)
    (cs-ps
     '(progn
@@ -5718,6 +5850,8 @@ writes attributes as they are); empty for no sky."
                        (cs-find-king pl (the-object pos side))))
            ;; public-18b: the checking pieces too, for their outline and the 3D cue
            (checkers (when hot-king (the-object pos checkers)))
+           ;; public-28: the last move, marked on both boards (the 3D script reads data-last)
+           (last-mv (car (last (the-object tbl game moves))))
            (ranks (if black? '(0 1 2 3 4 5 6 7) '(7 6 5 4 3 2 1 0)))
            (files (if black? '(7 6 5 4 3 2 1 0) '(0 1 2 3 4 5 6 7))))
       (the seen)
@@ -5732,6 +5866,7 @@ writes attributes as they are); empty for no sky."
                 :data-watcher (if (the (my-color)) "" "1")
                 :data-table (or (the my-table-name) "")
                 :data-ply (format nil "~d" (length (the-object tbl game moves)))
+                :data-last (if last-mv (format nil "~d ~d" (first last-mv) (second last-mv)) "")
                 :data-check (if hot-king (format nil "~d" hot-king) "")
                 :data-checkers (format nil "~{~d~^ ~}" checkers)
                 :data-status (if (eq (the-object tbl game-status) :checkmate) "mate" "")
@@ -5744,7 +5879,11 @@ writes attributes as they are); empty for no sky."
                 (let* ((i (+ (* r 8) f))
                        (p (svref pl i))
                        (dests (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves))
-                       (base (if (oddp (+ f r)) "#f0d9b5" "#b58863"))
+                       ;; public-28: the last move's two squares under an amber tint
+                       (base (let ((sq (if (oddp (+ f r)) "#f0d9b5" "#b58863")))
+                               (if (and last-mv (or (eql i (first last-mv)) (eql i (second last-mv))))
+                                   (format nil "linear-gradient(rgba(255,166,0,.38),rgba(255,166,0,.38)),~a" sq)
+                                   sq)))
                        ;; the king in check: a red glow over its square (public-18b)
                        (bg (if (eql i hot-king)
                                (format nil "radial-gradient(ellipse at center,rgba(255,0,0,1) 0%,rgba(231,0,0,1) 25%,rgba(169,0,0,0) 89%,rgba(158,0,0,0) 100%),~a" base)
