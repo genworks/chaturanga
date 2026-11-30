@@ -2382,7 +2382,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
              (ps:chain hidden (for-each (lambda (g) (setf (ps:@ g style visibility) ""))))
              (setf hidden (array)
                    (ps:@ anim anim) false))
-           (defun centre (td)
+           (defun center (td)
              (let ((r (ps:chain td (get-bounding-client-rect))))
                (ps:create :x (+ (ps:@ r left) (/ (ps:@ r width) 2))
                           :y (+ (ps:@ r top) (/ (ps:@ r height) 2)))))
@@ -2393,7 +2393,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                      (ps:@ h inner-h-t-m-l) (ps:@ s t))
                (let ((c (ps:@ h first-element-child)))
                  (when c (setf (ps:@ c style visibility) "")))
-               (let ((p (centre td)))
+               (let ((p (center td)))
                  (setf (ps:@ h style css-text)
                        (+ "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);left:"
                           (ps:@ p x) "px;top:" (ps:@ p y) "px;font-size:" fs
@@ -2413,7 +2413,11 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                  (eql (parse-int (ps:@ now ply) 10) (ps:@ window chess-own-ply)))))
                    (setf last-seen now)
                    (stop-anim)
-                   (when (and now prev (not own))
+                   ;; public-28: only on a flat board that shows: under the 3D board its cells
+                   ;; measure 0,0, and the copies stood in the page's corner for the slide's 1.5 s
+                   (when (and now prev (not own)
+                              (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+                                (and tb (> (ps:@ (ps:chain tb (get-bounding-client-rect)) width) 0))))
                      (let ((pp (parse-int (ps:@ prev ply) 10))
                            (np (parse-int (ps:@ now ply) 10)))
                        (when (and (not (is-na-n pp)) (eql np (+ pp 1))
@@ -2454,7 +2458,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                    (when (and a z)
                                      (let ((h (copy-at a (aref (ps:@ prev sq) (ps:@ m from))
                                                        (ps:@ (get-computed-style z) font-size)))
-                                           (q (centre z))
+                                           (q (center z))
                                            (g (ps:chain z (query-selector ".chess-g"))))
                                        (when g
                                          (setf (ps:@ g style visibility) "hidden")
