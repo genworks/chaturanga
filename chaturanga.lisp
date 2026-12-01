@@ -2244,6 +2244,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
              (if (not b)
                  false
                  (let ((a (sq f)) (z (sq tt)))
+                   (sweep)
                    (clear)
                    (when (and a z)
                      (let ((g (ps:chain a (query-selector ".chess-g"))))
@@ -2281,6 +2282,9 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                             (go-move sel i))
                            ((ps:chain td (get-attribute "data-dests"))
                             (ps:chain e (prevent-default))
+                            ;; public-28d: a press whose release never reached the page is ended
+                            ;; first, so its drag copy does not stay on the board
+                            (when down (end-press e t))
                             (let ((was (eql sel i)))
                               (select i)
                               (setf down (ps:create :sq i :x (ps:@ e client-x) :y (ps:@ e client-y)
@@ -2295,6 +2299,9 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
           (add-event-listener
            "pointermove"
            (lambda (e)
+             ;; public-28d: a mouse that moves with no button held has lost its release
+             (when (and down (eql (ps:@ e pointer-type) "mouse") (eql (ps:@ e buttons) 0))
+               (end-press e t))
              (when down
                (let ((go-on t))
                  (unless (ps:@ down ghost)
@@ -2309,6 +2316,8 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                              (let ((h (ps:chain document (create-element "div"))))
                                ;; public-27: a copy of the piece's drawing (it was the glyph's text)
                                (ps:chain h (append-child (ps:chain g (clone-node t))))
+                               (setf (ps:@ h class-name) "chess-drag"
+                                     (ps:@ h first-element-child style visibility) "")
                                (setf (ps:@ h style css-text)
                                      (+ "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%) scale(1.15);font-size:"
                                         (ps:@ (get-computed-style td) font-size)
@@ -2322,10 +2331,29 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                    (setf (ps:@ down ghost style left) (+ (ps:@ e client-x) "px")
                          (ps:@ down ghost style top) (+ (ps:@ e client-y) "px"))))))
            (ps:create :passive false)))
+         ;; public-28d: no drag copy outlives its press.  A copy on the page with no press in hand
+         ;; is a stray (a ghost piece left on the board: the user's report of 2026-12-01, a third
+         ;; bishop); chess2d.strays counts those swept, for the diagnostics and the proofs
+         (defun sweep ()
+           (ps:chain document (query-selector-all ".chess-drag")
+                     (for-each (lambda (h)
+                                 (unless (and down (eql (ps:@ down ghost) h))
+                                   (ps:chain h (remove))
+                                   (when (ps:@ window chess2d) (incf (ps:@ window chess2d strays)))))))
+           (unless down
+             (ps:chain document (query-selector-all ".chess-board .chess-g")
+                       (for-each (lambda (g)
+                                   ;; a piece hidden with no press in hand, and not under a slide's copy
+                                   (when (and (eql (ps:@ g style visibility) "hidden")
+                                              (< (ps:chain hidden (index-of g)) 0))
+                                     (setf (ps:@ g style visibility) "")))))))
          (defun end-press (e cancel)
            (when down
              (let ((d down))
                (setf down nil)
+               ;; its own copy first, so the sweep counts only strays
+               (when (ps:@ d ghost) (ps:chain d ghost (remove)))
+               (sweep)
                (if (ps:@ d ghost)
                    (progn
                      (ps:chain d ghost (remove))
@@ -2342,12 +2370,14 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                    (when (and (ps:@ d was) (not cancel)) (clear))))))
          (ps:chain document (add-event-listener "pointerup" (lambda (e) (end-press e false))))
          (ps:chain document (add-event-listener "pointercancel" (lambda (e) (end-press e t))))
+         ;; public-28d: the window losing the focus mid-press (a dialog, another window) ends the press
+         (ps:chain window (add-event-listener "blur" (lambda (e) (end-press e t))))
          (ps:chain document (add-event-listener "dragstart"
                                                 (lambda (e)
                                                   (when (cell (ps:@ e target))
                                                     (ps:chain e (prevent-default))))))
          ;; an arriving move slides: the board as last seen, compared with the board now
-         (let ((anim (setf (ps:@ window chess2d) (ps:create :anim false :runs 0 :hops 0)))
+         (let ((anim (setf (ps:@ window chess2d) (ps:create :anim false :runs 0 :hops 0 :strays 0)))
                (last-seen nil) (copies (array)) (hidden (array)) (anim-t nil) (lq false))
            (defun snap ()
              (let ((tb (ps:chain document (query-selector "table.chess-board"))))
@@ -2423,6 +2453,8 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                  (eql (parse-int (ps:@ now ply) 10) (ps:@ window chess-own-ply)))))
                    (setf last-seen now)
                    (stop-anim)
+                   ;; public-28d: every new position clears any stray drag copy
+                   (sweep)
                    ;; public-28: only on a flat board that shows: under the 3D board its cells
                    ;; measure 0,0, and the copies stood in the page's corner for the slide's 1.5 s
                    (when (and now prev (not own)
