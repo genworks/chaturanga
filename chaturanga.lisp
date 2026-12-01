@@ -2401,6 +2401,16 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                (ps:chain document body (append-child h))
                (ps:chain copies (push h))
                h))
+           ;; public-28c: a knight hops only when its straight route is blocked -- the two squares it
+           ;; passes over, as the 3D board's knight-route has them -- in the position before the move
+           (defun route-blocked2 (prev from to)
+             (let* ((a (parse-int from 10)) (z (parse-int to 10))
+                    (af (rem a 8)) (ar (floor (/ a 8))) (zf (rem z 8)) (zr (floor (/ z 8)))
+                    (dx (- zf af)) (dy (- zr ar))
+                    (qs (if (eql (abs dx) 2)
+                            (let ((x (+ af (/ dx 2)))) (array (+ (* ar 8) x) (+ (* zr 8) x)))
+                            (let ((y (+ ar (/ dy 2)))) (array (+ (* y 8) af) (+ (* y 8) zf))))))
+               (ps:chain qs (some (lambda (q) (if (aref (ps:@ prev sq) q) t false))))))
            (defun dist (a b)
              (let ((a (+ a)) (b (+ b)))
                (+ (abs (- (rem a 8) (rem b 8)))
@@ -2470,7 +2480,8 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                        ;; public-28: a knight hops on the flat board too -- up and back
                                        ;; in size, seen from above -- as it jumps on the 3D board
                                        (when (and (ps:@ h animate)
-                                                  (eql (ps:chain (ps:@ (aref (ps:@ prev sq) (ps:@ m from)) p) (char-at 1)) "N"))
+                                                  (eql (ps:chain (ps:@ (aref (ps:@ prev sq) (ps:@ m from)) p) (char-at 1)) "N")
+                                                  (route-blocked2 prev (ps:@ m from) (ps:@ m to)))
                                          (incf (ps:@ anim hops))
                                          (ps:chain h (animate (array (ps:create :transform "translate(-50%,-50%) scale(1)")
                                                                      (ps:create :transform "translate(-50%,-50%) scale(1.6)" :offset 0.5)
@@ -3060,9 +3071,21 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
  ;; appeared at the end), else the window's; xr-frame runs the queue with the session frame's time
  (ps:var frame-q (array))
  ;; for probes: the slide's steps run and its last u; callbacks the session's frames ran, and their last time
- (setf (ps:@ st anim-steps) 0 (ps:@ st anim-z) 0 (ps:@ st anim-u) 0 (ps:@ st frame-q-runs) 0 (ps:@ st frame-tm) nil)
+ (setf (ps:@ st knight-jump) nil (ps:@ st anim-steps) 0 (ps:@ st anim-z) 0 (ps:@ st anim-u) 0 (ps:@ st frame-q-runs) 0 (ps:@ st frame-tm) nil)
  (defun next-frame (g)
    (if (and lm-sess (xr-on)) (ps:chain frame-q (push g)) (request-animation-frame g)))
+ ;; public-28c (Dave: "if there are no pieces for the knight to jump over, it shouldn't jump - it
+ ;; can just slide"): a knight's slide goes straight from its square to its landing square, over two
+ ;; squares -- the one next to its start along the long leg, and the one beside that on the landing
+ ;; square's file or rank (g1-f3: g2 and f2).  It jumps when either holds a piece, else it slides
+ (defun knight-route (f tt)
+   (let* ((ff (rem f 8)) (fr (floor (/ f 8))) (tf (rem tt 8)) (tr (floor (/ tt 8)))
+          (dx (- tf ff)) (dy (- tr fr)))
+     (if (eql (abs dx) 2)
+         (let ((x (+ ff (/ dx 2)))) (array (+ (* fr 8) x) (+ (* tr 8) x)))
+         (let ((y (+ fr (/ dy 2)))) (array (+ (* y 8) ff) (+ (* y 8) tf))))))
+ (defun route-blocked (f tt)
+   (ps:chain (knight-route f tt) (some (lambda (q) (if (and *pm* (aref *pm* q)) t false)))))
  (defun animate (moves gone ms)
    (let ((job (ps:create moves moves gone gone)) (t0 nil))
      (setf anim-job job (ps:@ st anim) t (ps:@ st anim-ms) ms)
@@ -3078,7 +3101,7 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
                                          ;; public-28: the knight jumps -- up fast, across, down -- clearing the
                                          ;; tallest piece (*jump*); the others slide along the board
                                          (setf (ps:@ m e n translation)
-                                               (if (eql (ps:@ m e k) "N")
+                                               (if (ps:@ m jump)
                                                    (let ((s (* u u (- 3 (* 2 u)))) (z (* *jump* (sin (* pi u)))))
                                                      ;; for probes: the highest the jump set
                                                      (when (> z (ps:@ st anim-z)) (setf (ps:@ st anim-z) z))
@@ -3140,9 +3163,13 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
        (when anim
          (let* ((tbp (ps:chain document (query-selector "table.chess-board")))
                 (own (and tbp (eql (parse-int (ps:chain tbp (get-attribute "data-ply")) 10) (ps:@ window chess-own-ply)))))
-           ;; public-28: one's own knight jumps in 0.8 s (a 1.9 m arc in 0.4 s is a blink)
+           ;; public-28c: a knight jumps only when its straight route is blocked (knight-route)
+           (ps:chain moves (for-each (lambda (m)
+                                       (setf (ps:@ m jump) (and (eql (ps:@ m e k) "N") (route-blocked (ps:@ m from) (ps:@ m to))))
+                                       (when (eql (ps:@ m e k) "N") (setf (ps:@ st knight-jump) (ps:@ m jump))))))
+           ;; public-28: one's own knight jumps in 0.8 s (a 1.9 m arc in 0.4 s is a blink); a slide 0.4 s
            (animate moves gone (cond ((not own) 1500)
-                                     ((ps:chain moves (some (lambda (m) (eql (ps:@ m e k) "N")))) 800)
+                                     ((ps:chain moves (some (lambda (m) (ps:@ m jump)))) 800)
                                      (t 400)))))
        (setf (ps:@ st unbuilt) (ps:@ needs length)))))
  ))
