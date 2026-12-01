@@ -3055,12 +3055,22 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
        (setf anim-job nil (ps:@ st anim) false)
        (ps:chain a moves (for-each (lambda (m) (place (ps:@ m e) (ps:@ m to)))))
        (ps:chain a gone (for-each (lambda (e) (if press (ps:chain pending-gone (push e)) (take-out e))))))))
+ ;; public-28b: the next frame, from the headset session while one runs (the Quest does not call
+ ;; the window's animation frames during a session, so a slide stood still there and the piece
+ ;; appeared at the end), else the window's; xr-frame runs the queue with the session frame's time
+ (ps:var frame-q (array))
+ ;; for probes: the slide's steps run and its last u; callbacks the session's frames ran, and their last time
+ (setf (ps:@ st anim-steps) 0 (ps:@ st anim-z) 0 (ps:@ st anim-u) 0 (ps:@ st frame-q-runs) 0 (ps:@ st frame-tm) nil)
+ (defun next-frame (g)
+   (if (and lm-sess (xr-on)) (ps:chain frame-q (push g)) (request-animation-frame g)))
  (defun animate (moves gone ms)
    (let ((job (ps:create moves moves gone gone)) (t0 nil))
      (setf anim-job job (ps:@ st anim) t (ps:@ st anim-ms) ms)
      (defun step (ts)
        (when (eql anim-job job)
          (when (eql t0 nil) (setf t0 ts))
+         (incf (ps:@ st anim-steps))
+         (setf (ps:@ st anim-u) (/ (- ts t0) ms))
          (let ((u (min 1 (/ (- ts t0) ms))))
            (ps:chain moves (for-each (lambda (m)
                                        (let ((fx (sq-x (ps:@ m from))) (fy (sq-y (ps:@ m from)))
@@ -3069,11 +3079,13 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
                                          ;; tallest piece (*jump*); the others slide along the board
                                          (setf (ps:@ m e n translation)
                                                (if (eql (ps:@ m e k) "N")
-                                                   (let ((s (* u u (- 3 (* 2 u)))))
-                                                     (vec (+ fx (* (- tx fx) s)) (+ fy (* (- ty fy) s)) (* *jump* (sin (* pi u)))))
+                                                   (let ((s (* u u (- 3 (* 2 u)))) (z (* *jump* (sin (* pi u)))))
+                                                     ;; for probes: the highest the jump set
+                                                     (when (> z (ps:@ st anim-z)) (setf (ps:@ st anim-z) z))
+                                                     (vec (+ fx (* (- tx fx) s)) (+ fy (* (- ty fy) s)) z))
                                                    (vec (+ fx (* (- tx fx) u)) (+ fy (* (- ty fy) u)) 0)))))))
-           (if (< u 1) (request-animation-frame step) (finish)))))
-     (request-animation-frame step)
+           (if (< u 1) (next-frame step) (finish)))))
+     (next-frame step)
      (set-timeout (lambda () (when (eql anim-job job) (finish))) (+ ms 300))))
  (defun reconcile (w may-anim)
    (finish)
@@ -3836,6 +3848,7 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
  (ps:var xr-world nil)
  (ps:var seat-on false)
  (ps:var seat-y 0)
+ (ps:var seat-s nil)
  (setf (ps:@ st seat) "")
  ;; the headset seat, from the size heading's data-xr: S Y Z EYE
  (defun seat-tick ()
@@ -3865,6 +3878,15 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
                    (when (or (not sp) (> (abs (- (ps:@ sp y) sy)) 1d-9))
                      (setf (ps:@ seat position) (vec 0 sy 0)))))
                (when (or (not (eql txt seat-key)) (not (eql (ps:@ v opts) seat-opts)) (not (eql scene seat-scene)))
+                 ;; public-28b: a new size seats the player at that size's own place (a walked or
+                 ;; teleported place is kept only while the size stays); a passthrough turn is squared
+                 (when (and xr-world (not (eql *s* seat-s)))
+                   (setf xr-world nil)
+                   (when (and on world (ps:@ *tn* base))
+                     (setf (ps:@ world rotation) (ps:new (ps:chain -x3-d (-s-f-rotation (aref (ps:@ *tn* base) 0) (aref (ps:@ *tn* base) 1)
+                                                                                       (aref (ps:@ *tn* base) 2) (aref (ps:@ *tn* base) 3))))
+                           (ps:@ *tn* base) nil (ps:@ st turned) 0)))
+                 (setf seat-s *s*)
                  (setf (ps:@ v opts xr-scale) *s*
                        (ps:@ v opts xr-translation) (if (and on xr-world) (ps:chain xr-world (slice)) (array 0 *y* *z*)))
                  (when seat
@@ -3891,6 +3913,12 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
      (and (if h t false) (eql (ps:chain (or (ps:chain h (get-attribute "data-xr")) "") (index-of "0.0001")) 0))))
  (defun xr-frame (sess tm f)
    (setf lm-sess sess)
+   (when (> (ps:@ frame-q length) 0)
+     (let ((q frame-q))
+       (setf frame-q (array))
+       (incf (ps:@ st frame-q-runs) (ps:@ q length))
+       (setf (ps:@ st frame-tm) tm)
+       (dolist (g q) (ps:try (funcall g tm) (:catch (e) (rec e))))))
    (ps:try (fps-count sess tm) (:catch (e) (rec e)))
    ;; foveation on the layer the session actually draws into (public-15: the layer's constructor,
    ;; wrapped, was never called on the Quest; foveation read null)
@@ -4716,7 +4744,19 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
                (setf (ps:@ st sky-backgrounds-off) (sky-bgs-off scene v))
                (let* ((k (if (and cb (ps:@ cb checked)) (or (ps:chain h (get-attribute "data-sky")) "") ""))
                       (ar (eql (aref (ps:chain k (split " ") (filter -boolean)) 4) "ar")))
+                 ;; public-28b: passthrough chosen during a VR session waits for the next session (a VR
+                 ;; session cannot turn into one): the sky, ground and table stay until then
+                 (setf (ps:@ st ar-waiting) false)
+                 (when (and ar (xr-on) (not (eql (ps:@ st xr-mode) "IMMERSIVE_AR")))
+                   (setf k (or (ps:@ *sky* key) "") ar false (ps:@ st ar-waiting) t))
                  (setf (ps:@ st ar) ar)
+                 ;; the textures' mode (stone or wood) waits with the sky: st.texLive is data-tex as it was
+                 (unless (ps:@ st ar-waiting)
+                   (setf (ps:@ st tex-live) (or (ps:chain h (get-attribute "data-tex")) "")))
+                 (let ((nt (ps:chain document (get-element-by-id "chess-sky-wait"))))
+                   (when nt
+                     (let ((d (if (ps:@ st ar-waiting) "" "none")))
+                       (unless (eql (ps:@ nt style display) d) (setf (ps:@ nt style display) d)))))
                  ;; passthrough (public-20): no sky at all, and the headset button asks for immersive-ar (X_ITE's
                  ;; XRSessionMode option); the mode changes only outside a headset session
                  (let* ((s (if ar 1d-6 (if (and (xr-on) (is-table)) 10 1))) (sc (ps:@ *g* tf scale)))
@@ -4875,7 +4915,7 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
          (if (>= u 1)
              (progn (lm-shade 0) (setf (ps:@ *lm* bright) false))
              (progn (lm-shade (- 1 u)) (setf more t)))))
-     (if more (request-animation-frame lm-frame) (setf (ps:@ *lm* running) false))))
+     (if more (next-frame lm-frame) (setf (ps:@ *lm* running) false))))
  (defun lm-buzz ()
    (let ((cue (ps:@ window chess-cue)))
      (when (and lm-sess (xr-on) (not (and cue (eql (ps:@ cue on) false))))
@@ -4888,6 +4928,11 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
                (ps:try (progn (ps:chain h (pulse 0.4 60)) (incf (ps:@ st buzzes))) (:catch (e) nil)))))))))
  (defun lm-tick ()
    (unless (xr-on) (setf lm-sess nil))
+   ;; public-28b: frames still asked of a session that has ended go to the window
+   (when (and (not lm-sess) (> (ps:@ frame-q length) 0))
+     (let ((q frame-q))
+       (setf frame-q (array))
+       (dolist (g q) (request-animation-frame g))))
    (let ((tb (ps:chain document (query-selector "table.chess-board"))))
      (when (and tb *ps* -p-cont (shown3d))
        (let* ((marks (lm-marks))
@@ -4914,7 +4959,7 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
                          (lm-buzz)
                          (unless (ps:@ *lm* running)
                            (setf (ps:@ *lm* running) t)
-                           (request-animation-frame lm-frame)))
+                           (next-frame lm-frame)))
                        (progn (setf (ps:@ *lm* bright) false) (lm-shade 0)))))))))))))
    ;; the furniture and the stone board (public-25)
    (cs-ps
@@ -5021,13 +5066,17 @@ body:not(.chess-3don) .chess-3d-only{display:none}"
  (defun fu-tick ()
    (when (shown3d)
      (let* ((v (vp)) (sc (and v (ps:@ v browser) (ps:@ v browser current-scene)))
-            (tx (fu-words "data-tex")) (sky (fu-words "data-sky")))
+            ;; public-28b: data-tex as the sky has it live (held while passthrough waits)
+            (tx (if (eql (ps:@ st tex-live) undefined)
+                    (fu-words "data-tex")
+                    (ps:chain (ps:@ st tex-live) (split " ") (filter -boolean)))))
        (when (and sc (eql (ps:@ tx length) 3) (ps:@ window chess-tex) (ps:@ window chess-tex texture)
                   (eql (ps:@ *bd* scene) sc))
          (let* ((world (ps:chain sc (get-named-node (ps:@ v opts world-def))))
                 (cont (aref (ps:@ (aref (ps:@ world children) 1) children) 0))
                 (outdoor (eql (aref tx 2) "outdoor"))
-                (ar (eql (aref sky 4) "ar")))
+                ;; public-28b: the live passthrough (sky-tick's st.ar), not only the choice
+                (ar (if (ps:@ st ar) t false)))
            (when (and cont (>= (ps:@ cont children length) 66))
              (stone-board sc cont (aref tx 0) (aref tx 1) outdoor)
              (furniture sc cont (aref tx 0) (aref tx 1) outdoor (and (is-table) (not ar)))))))))
@@ -5326,7 +5375,11 @@ indoor or outdoor."
            out)
          (defun spec ()
            (let* ((h (ps:chain document (get-element-by-id "chess-3d-size")))
-                  (a (if h (ps:chain (or (ps:chain h (get-attribute "data-tex")) "") (split " ")) (array))))
+                  ;; public-28b: the 3D script's live copy when it has one (held while passthrough waits)
+                  (live (and (ps:@ window chess3d) (ps:@ window chess3d tex-live)))
+                  (a (cond ((and live (not (eql live ""))) (ps:chain live (split " ")))
+                           (h (ps:chain (or (ps:chain h (get-attribute "data-tex")) "") (split " ")))
+                           (t (array)))))
              (if (eql (ps:@ a length) 3)
                  (ps:create :w (aref a 0) :b (aref a 1) :mode (aref a 2))
                  nil)))
@@ -5689,6 +5742,9 @@ writes attributes as they are); empty for no sky."
                                                      (cs-amp (cs-sky-url *cs-sky-thumbs*)) (* 96 i)))
                                   (:span (str (second s)))))
                     (unless (eq (fourth s) :ar) (incf i)))))
+              ;; public-28b: shown by the 3D script while a passthrough choice waits for the next session
+              (:p :id "chess-sky-wait" :style "display:none;color:#92400e;font-size:13px;margin:6px 0 0"
+                  "Passthrough applies when you next enter the headset.")
               (:div :class "chess-label" "Detail")
               (:div :class "chess-row"
                 (dolist (d '(("fine" "Fine") ("coarse" "Coarse")))
