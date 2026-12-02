@@ -265,6 +265,19 @@
               (:div :id "chess-3d-more" :class "chess-offscreen" (str (the view3d-options-form))))
             (:details :class "chess-group"
               (:summary "More")
+              (:div :class "chess-label" "3D-printable STL (mm)")
+              (:div :class "chess-row" :style "align-items:center"
+                (:select :id "chess-stl-kind" :aria-label "Piece to export as STL"
+                         :style "min-height:44px;padding:0 10px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font:inherit"
+                  (:option :value "K" "King (100 mm)")
+                  (:option :value "Q" "Queen (90 mm)")
+                  (:option :value "R" "Rook (64 mm)")
+                  (:option :value "B" "Bishop (80 mm)")
+                  (:option :value "N" "Knight (72 mm)")
+                  (:option :value "P" "Pawn (48 mm)"))
+                (:button :type "button" :id "chess-stl-btn"
+                         :onclick "window.chessDownloadStl&&window.chessDownloadStl(document.getElementById('chess-stl-kind').value,this)"
+                         "Download piece STL"))
               ;; public-22: how often this server re-synced a stale board (heal-board!)
               (:p :class "chess-note" "Board re-syncs on this server: " (:span :id "chess-heals" "0"))
               ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)

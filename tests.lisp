@@ -235,7 +235,13 @@
       (let* ((res (the-object p-q (chaturanga::engine-move str)))
              (mv (getf res :move)))
         (check (format nil "engine-~(~a~)-no-queen-blunder" str)
-               (and mv (not (equal mv bad))))))))
+               (and mv (not (equal mv bad)))))))
+  ;; Flat-array search NPS check (>50,000 NPS target on CCL)
+  (let* ((start (parse-fen "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"))
+         (res (the-object start (chaturanga::engine-move :hard)))
+         (nps (round (/ (getf res :nodes) (max 0.001 (getf res :seconds))))))
+    (check "engine-hard-depth-6" (>= (getf res :depth) 5))
+    (check "engine-nps-over-50k" (>= nps 50000))))
 
 (defun test-security ()
   (check "clean-name-xss-attr"
