@@ -5,7 +5,7 @@
 (in-package :chaturanga)
 
 
-;;; ---------------- helpers for legality and the engine ----------------
+;;; ---------------- the evaluation ----------------
 
 (defvar *cs-nodes* 0)
 (defvar *cs-deadline* nil)
@@ -43,3 +43,84 @@
                      (- (floor (cs-piece-value (cs-kind-char att)) 100)))
            0)
        (if (eq (third m) :promo) 9000 0))))
+
+;;; ---------------- the search ----------------
+
+;;; Mixed into chess-position (position.lisp): every node of the search is a position object,
+;;; its successors ordered captures first.  The computer's strengths: easy looks one ply ahead
+;;; and picks at random among the moves within half a pawn of the best; medium and hard are
+;;; negamax with alpha-beta by iterative deepening, to depth 2 and 3, within a time cap.
+(define-object chess-engine-mixin ()
+  :computed-slots
+  ((ordered-successors
+    (let ((pl (the placement)))
+      (stable-sort (copy-list (the successors)) #'>
+                   :key (lambda (s) (cs-move-order pl (the-object s via-move))))))
+   (static-eval (cs-evaluate (the placement) (the side))))
+  :functions
+  ((easy-move ()
+     ;; one ply; random among the moves within half a pawn of the best
+     (let* ((t0 (get-internal-real-time))
+            (scored (loop for s in (the ordered-successors)
+                          collect (cons (the-object s via-move)
+                                        (if (null (the-object s legal-moves))
+                                            (if (the-object s in-check?) *cs-mate* 0)
+                                            (- (the-object s static-eval))))))
+            (best (reduce #'max scored :key #'cdr :initial-value -1000000))
+            (pool (remove-if (lambda (c) (< (cdr c) (- best 50))) scored))
+            (pick (nth (random (length pool)) pool)))
+       (list :move-text (cs-move-text (car pick)) :move (car pick) :score (cdr pick) :depth 1
+             :nodes (1+ (length scored))
+             :seconds (/ (- (get-internal-real-time) t0)
+                         (float internal-time-units-per-second)))))
+   (engine-move (strength) (the (engine-move-capped strength 2)))
+   (engine-move-capped (strength seconds)
+     (ecase strength
+       (:easy (the (easy-move)))
+       (:medium (the (best-move 2 seconds)))
+       (:hard (the (best-move 3 (min seconds 2))))))
+   (negamax (depth ply alpha beta)
+     (incf *cs-nodes*)
+     (when (and *cs-deadline* (zerop (mod *cs-nodes* 64))
+                (> (get-internal-real-time) *cs-deadline*))
+       (throw :cs-timeout nil))
+     (if (zerop depth)
+         (the static-eval)
+         (let ((succ (the ordered-successors)))
+           (if (null succ)
+               (if (the in-check?) (- ply *cs-mate*) 0)
+               (let ((best -1000000))
+                 (dolist (s succ best)
+                   (let ((v (- (the-object s (negamax (1- depth) (1+ ply) (- beta) (- alpha))))))
+                     (when (> v best) (setf best v))
+                     (when (> v alpha) (setf alpha v))
+                     (when (>= alpha beta) (return best)))))))))
+   (best-move (max-depth seconds)
+     (let* ((t0 (get-internal-real-time))
+            (*cs-nodes* 0)
+            (deadline (+ t0 (round (* seconds internal-time-units-per-second))))
+            (succ (the ordered-successors))
+            (result nil))
+       (when succ
+         (loop for d from 1 to max-depth
+               do (let ((r (catch :cs-timeout
+                             (let* ((*cs-deadline* (if (= d 1) nil deadline))
+                                    (prev (getf result :move))
+                                    (order (if prev
+                                               (let ((f (find prev succ :key (lambda (s) (the-object s via-move))
+                                                                        :test #'equal)))
+                                                 (cons f (remove f succ)))
+                                               succ))
+                                    (alpha -1000000) (best nil) (bestv -1000000))
+                               (dolist (s order)
+                                 (let ((v (- (the-object s (negamax (1- d) 1 -1000000 (- alpha))))))
+                                   (when (> v bestv) (setf bestv v best s))
+                                   (when (> v alpha) (setf alpha v))))
+                               (list :move (the-object best via-move) :score bestv :depth d)))))
+                    (if r (setf result r) (return))
+                    (when (> (abs (getf result :score)) (- *cs-mate* 1000)) (return)))))
+       (append (list :move-text (and result (cs-move-text (getf result :move))))
+               result
+               (list :nodes *cs-nodes*
+                     :seconds (/ (- (get-internal-real-time) t0)
+                                 (float internal-time-units-per-second))))))))

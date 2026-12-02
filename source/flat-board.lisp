@@ -7,7 +7,7 @@
 ;;; ---------------- the page ----------------
 
 ;;; public-27: the flat board's pieces are drawings of the 3D pieces made by Gendl's own
-;;; hidden-line remover (Dave's ruling of 2026-11-29, "C looks good": the 12-degree tilt, the
+;;; hidden-line remover (the user's ruling of 2026-11-29, "C looks good": the 12-degree tilt, the
 ;;; pieces widened and sized per kind, the king's cross face-on, the bishop's cut a slash, the
 ;;; knight facing left; black a solid with light lines, white a white fill with dark lines).
 ;;; Made in-house by hlr-pieces.lisp from the 3D pieces' meshes and kept here as text: six

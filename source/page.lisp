@@ -54,7 +54,7 @@ type sized to the screen; and for the whole page, fields, menus and the sections
 
 (defparameter *cs-games-offer-seat* t
   "Boolean. Whether the Games list offers 'Take the open seat' on a table waiting for a second
-player, beside Watch (Dave, 2026-11-28: 'Also open seats').")
+player, beside Watch (the user, 2026-11-28: 'Also open seats').")
 
 (defparameter *cs-games-max-rows* 50 "Integer. The most rows the Games list shows.")
 (defparameter *cs-games-idle-seconds* (* 30 60)

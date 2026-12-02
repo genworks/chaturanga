@@ -264,7 +264,7 @@
  (setf (ps:@ st knight-jump) nil (ps:@ st anim-steps) 0 (ps:@ st anim-z) 0 (ps:@ st anim-u) 0 (ps:@ st frame-q-runs) 0 (ps:@ st frame-tm) nil)
  (defun next-frame (g)
    (if (and lm-sess (xr-on)) (ps:chain frame-q (push g)) (request-animation-frame g)))
- ;; public-28c (Dave: "if there are no pieces for the knight to jump over, it shouldn't jump - it
+ ;; public-28c (the user: "if there are no pieces for the knight to jump over, it shouldn't jump - it
  ;; can just slide"): a knight's slide goes straight from its square to its landing square, over two
  ;; squares -- the one next to its start along the long leg, and the one beside that on the landing
  ;; square's file or rank (g1-f3: g2 and f2).  It jumps when either holds a piece, else it slides
@@ -1294,7 +1294,7 @@
                              (ps:new (ps:chain -x3-d (-s-f-rotation (/ x sn) (/ y sn) (/ z sn) ang)))))
                    (incf (ps:@ st turned) d))))))
          (setf (ps:@ *tn* last) yaw)))))
- ;; public-15b, after Dave on the Quest 3: 'Park-sized board jumps around easily if you touch the
+ ;; public-15b, after the user on the Quest 3: 'Park-sized board jumps around easily if you touch the
  ;; controllers ... it can jump into the distance or behind me'.  A grip brushed while holding the
  ;; controller aimed a teleport up to 20 m away, behind included, and its release jumped there.
  ;; Now: a teleport only after the grip has been held firmly for 0.3 s with its marker shown, its
@@ -1740,8 +1740,8 @@
     (let* ((n (ps:chain scene (create-node "TextureCoordinate")))
            (o (if (and n (ps:@ n get-value)) (ps:chain n (get-value)) nil))
            (p o))
-      (ps:while (and p (not (ps:chain -object prototype has-own-property (call p "setShaderUniforms"))))
-        (setf p (ps:chain -object (get-prototype-of p))))
+      (loop while (and p (not (ps:chain -object prototype has-own-property (call p "setShaderUniforms"))))
+            do (setf p (ps:chain -object (get-prototype-of p))))
       (unless p (setf (ps:@ st tex-gen-guard) "not found") (return-from tex-gen-guard))
       (let ((f (ps:@ p set-shader-uniforms)))
         (setf (ps:@ p set-shader-uniforms)

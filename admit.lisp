@@ -102,8 +102,8 @@ function only if it is still undefined when the unit ends, so it showed none of 
 undefined-function warnings the lab's compile of public-11 gave (2026-11-27).  A warm
 image hides them too, once an earlier load has defined the function: run it where the
 file was never loaded.  The parity check is cold-ccl.lisp, in a throwaway container of
-genworks/gendl:devo-ccl (the image the lab's VM is built from: CCL).  Narad's engine room
-(SBCL) is a quicker second opinion; both Lisps warn.  Neither image has prompt-lab, so pass
+genworks/gendl:devo-ccl (the image the lab's VM is built from: CCL).  An SBCL room is a
+quicker second opinion; both Lisps warn.  Neither image has prompt-lab, so pass
 SUBSTITUTIONS '((\"prompt-lab:web-app\" . \"base-ajax-sheet\")),
 and a copy is compiled."
   (let* ((package (fresh-package))

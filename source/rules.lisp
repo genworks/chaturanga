@@ -92,6 +92,8 @@
 (defun cs-move-text (m)
   (format nil "~a-~a~a" (cs-sq-name (first m)) (cs-sq-name (second m))
           (if (eq (third m) :promo) "=Q" "")))
+;;; ---------------- helpers for legality ----------------
+
 (defparameter *cs-dirs* '((1 0) (-1 0) (0 1) (0 -1) (1 1) (1 -1) (-1 1) (-1 -1)))
 (defparameter *cs-knight-offsets* '((1 2) (2 1) (2 -1) (1 -2) (-1 -2) (-2 -1) (-2 1) (-1 2)))
 
