@@ -23,8 +23,9 @@
 #   test       The browser regression (a headless Chromium driving two
 #              players through the flat board, the 3D board and the headset
 #              view).  NOT RUNNABLE YET: the rig is not in this repository.
-#   deploy     The single file, built again at this commit, sent to the
-#              deployment with pl-deploy.  Manual while this is a draft.
+#   deploy     The single file, built again at this commit, sent with
+#              pl-deploy: main as `chess` (a release), devo as `chess-devo`,
+#              a feature branch as `chess-<branch>` on request.
 #
 # Runner: the amd64 DOCKER executor (tag "amd64-docker"); every job runs
 # inside its image as the image's own user.
@@ -87,13 +88,31 @@ regression:
   script:
     - echo "The browser regression is not in this repository yet (see the comment above)." && exit 1
 
-# Deploy: build the single file at this commit and send it with pl-deploy.
+# Deploy: build the single file at this commit and send it with pl-deploy,
+# to the deployment of the branch's environment (the user's decisions of
+# 2026-12-02):
 #
-# The credential: the deployment's command-line token (pltok_..., made on
-# the lab's sheet under Monetize, "From the command line"; one deployment's
-# alone, kept at the front only as its hash), as a CI variable of type
-# FILE, MASKED and PROTECTED, so only protected branches and tags see it.
-# It is never printed: pl-deploy hands it to curl on standard input.
+#   main       a release: the merge to main that `git flow release finish`
+#              makes (it also tags the version; the tag is the record, the
+#              merge the trigger).  Deployed automatically as `chess`,
+#              https://chess.gen.works.  The tag's own pipeline deploys
+#              nothing, so a release deploys once.
+#   devo       every push.  Deployed automatically as `chess-devo`,
+#              https://chess-devo.gen.works.  The front keeps a branch
+#              deployment in test mode always (no live money); chess takes
+#              no tolls in any case.
+#   feature/*  only on request (a manual job), as `chess-<branch>`, stopped
+#              after 7 days idle.  Each such deployment needs its own token.
+#
+# The credential: one command-line token per deployment (pltok_..., made on
+# the lab's sheet for that deployment under Monetize, "Make a command-line
+# token"; it deploys that deployment alone and the front keeps only its
+# hash).  In the project's CI settings, ONE variable name with one value per
+# environment: PL_DEPLOY_TOKEN, type FILE, masked, protected, environment
+# scope `chess` for main's token and `chess-devo` for devo's.  Protected
+# variables reach protected branches only: main is protected by default,
+# devo must be protected too.  It is never printed: pl-deploy hands it to
+# curl on standard input.
 #
 # --open: no private session is live in CI, so pl-deploy opens one first,
 # which holds a hangar slot while it runs, until the front takes a release
@@ -101,25 +120,22 @@ regression:
 #
 # The files (skies, textures, the pieces' meshes) are not in this
 # repository.  Without --files a deployment keeps the files it has, which
-# is right for a release that changes code alone.  A release that changes
-# the pieces (solids.lisp) must send them again: see the open points.
-deploy:
+# is right for a release that changes code alone; a new deployment
+# (chess-devo's first, each feature's) is given its files once by hand.  A
+# release that changes the pieces (solids.lisp) must send them again: see
+# the open points.
+.deploy: &deploy
   stage: deploy
   image: genworks/gendl:devo-ccl
   tags:
     - amd64-docker
   needs: ["cold-load", "regression"]
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      when: manual
-  environment:
-    name: chess
-  resource_group: chess          # two releases never race
   variables:
-    PL_DEPLOY_NAME: "chess"
     # set in the project's CI settings, not here:
-    #   PL_FRONT          the private front's address           (variable)
-    #   PL_DEPLOY_TOKEN   the deployment's command-line token   (FILE, masked, protected)
+    #   PL_FRONT          the private front's address               (variable)
+    #   PL_DEPLOY_TOKEN   the environment's command-line token      (FILE, masked,
+    #                     protected, scoped to the job's environment)
+    GIT_DEPTH: "1"
   script:
     - *fetch-lab
     - cd /opt/gendl
@@ -129,21 +145,56 @@ deploy:
     - mkdir -p "$HOME/.config/prompt-lab"
     - chmod 600 "$PL_DEPLOY_TOKEN"
     - printf 'front = %s\ntoken-file = %s\nwait = 180\n' "$PL_FRONT" "$PL_DEPLOY_TOKEN" > "$HOME/.config/prompt-lab/cli.conf"
-    - bash /tmp/demos/prompt-lab/cli/pl-deploy "$CI_PROJECT_DIR/chaturanga.lisp" --name "$PL_DEPLOY_NAME" --open
+    - bash /tmp/demos/prompt-lab/cli/pl-deploy "$CI_PROJECT_DIR/chaturanga.lisp" --name "$CI_ENVIRONMENT_NAME" --open
   artifacts:
     paths:
       - chaturanga.lisp          # the file that was deployed, for the record
     expire_in: 30 days
 
+deploy-main:
+  <<: *deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  environment:
+    name: chess
+    url: https://chess.gen.works
+  resource_group: chess          # two releases never race
+
+deploy-devo:
+  <<: *deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "devo"'
+  environment:
+    name: chess-devo
+    url: https://chess-devo.gen.works
+  resource_group: chess-devo
+
+deploy-feature:
+  <<: *deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^feature\//'
+      when: manual
+  environment:
+    name: chess-$CI_COMMIT_REF_SLUG
+    auto_stop_in: 7 days
+  resource_group: chess-$CI_COMMIT_REF_SLUG
+
 # OPEN POINTS, before the off switch goes:
 #
-# 1. What starts a deploy: a push to main (as drafted), or a release tag.
+# 1. The two tokens: chess's and chess-devo's, as PL_DEPLOY_TOKEN scoped to
+#    `chess` and `chess-devo`; devo protected.  chess-devo must exist as a
+#    deployment (a first Deploy under that name, with its files) before its
+#    token can be made.
 # 2. The files: kept on the deployment (as drafted), or carried by the
 #    pipeline -- an archive of the files folder fetched from where it is
 #    kept, or the pieces' meshes made in the job (they are made from
 #    solids.lisp) and the images kept beside them.
-# 3. The regression job (above).
+# 3. The regression job (above): until it runs here, nothing deploys,
+#    since every deploy needs it.
 # 4. That the runner reaches the private front's address, and that
 #    pl-deploy's --open works from a job (it is proven from a shell).
 # 5. genworks/sky-textures allows this project's job token (its CI/CD
 #    settings, "Job token permissions"), so the fetch above works.
+# 6. A feature deployment: its token is made when one is asked for, and
+#    feature branches are not protected, so its token cannot be a protected
+#    variable unless feature/* is made a protected pattern.
