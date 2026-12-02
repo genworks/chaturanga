@@ -2582,7 +2582,9 @@ passthrough choice has none), for the menu's sky tiles; shown at 96 x 60.")
   "The menu button's icon (public-21): three ranks of a board, which also read as a menu's bars.")
 
 (defparameter *cs-layout-css*
-  ".chess-g{display:block;width:min(64px,11.5vw);height:min(64px,11.5vw);margin:0 auto;overflow:visible}
+  ":root{--sq:min(11.5vw,max(64px,calc((100vh - 150px)/8.4)))}
+@media (min-width:900px){:root{--sq:max(64px,min(calc((100vw - 420px)/8.6),calc((100vh - 150px)/8.4)))}.chess-wrap{max-width:max(64rem,calc(var(--sq)*8.6 + 360px)) !important}}
+.chess-g{display:block;width:var(--sq);height:var(--sq);margin:0 auto;overflow:visible}
 .chess-g.w{--pf:#fff;--po:#111;--pl:#111;--pw:.9px;--plw:.9px}
 .chess-g.b{--pf:#2b2b2b;--po:#111;--pl:#e8e8e8;--pw:.9px;--plw:.72px}
 #chess-bar{display:flex;align-items:center;gap:8px;padding:8px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;margin:8px 0;position:sticky;top:0;z-index:30}
@@ -2616,7 +2618,11 @@ body.chess-menu-open #chess-scrim{display:block}
 .chess-note{font-size:13px;color:#6b7280}
 body:not(.chess-at) .chess-at-table{display:none}
 body:not(.chess-3don) .chess-3d-only{display:none}"
-  "The page's layout (public-21): the bar, the board column and the menu, a drawer under 900 px.")
+  "The page's layout (public-21): the bar, the board column and the menu, a drawer under 900 px.
+public-29: the board grows to fit the window, for everyone (the player's list, item 6: \"Board
+larger\"): --sq, the square's side, from the window's width and height together, never under
+today's 64 px where it was 64 px; the squares, the drawings, the slide and drag copies, the labels
+and the 3D view's height follow it, and the page widens to hold the board beside the menu.")
 
 ;;; public-21: the menu, the bar and their buttons, in Parenscript.  Buttons with data-pick-for
 ;;; set the (hidden) menu they name and send its change, as a person choosing would; data-pick-
@@ -5670,7 +5676,7 @@ writes attributes as they are); empty for no sky."
    (shared (when (the my-table-name) (cs-find-table (the my-table-name))))
    (body
     (with-lhtml-string ()
-      (:div :style "max-width:64rem;margin:0 auto;padding:8px 4px" :data-init (the datastar-stream-attribute)
+      (:div :class "chess-wrap" :style "max-width:64rem;margin:0 auto;padding:8px 4px" :data-init (the datastar-stream-attribute)
         (cs-exp-watch! self)
         (:style (str *cs-landing-css*))
         ;; the landing: hidden by the page's script while this visitor holds a seat
@@ -5938,7 +5944,7 @@ writes attributes as they are); empty for no sky."
       (:div :class "bg-white rounded-lg shadow-lg overflow-hidden mb-8"
         (:div :class "px-6 py-4 bg-gray-50 border-b border-gray-200"
           (str (the view3d-head-section div)))
-        (:div :class "p-2 relative" :style "height:min(680px,76vh);"
+        (:div :class "p-2 relative" :style "height:min(76vh,max(680px,calc(var(--sq)*8.6)));"
           (str (the viewport-area div))))))
    (name-form
     (with-form-string (:class "grid gap-6")
@@ -5993,7 +5999,7 @@ writes attributes as they are); empty for no sky."
           (dolist (r ranks)
             (htm
              (:tr
-              (:td :style "width:max(14px,min(22px,2.5vw));font-size:max(12px,min(14px,2.5vw));text-align:center;color:#666" (fmt "~d" (1+ r)))
+              (:td :style "width:max(14px,min(30px,calc(var(--sq)*.3)));font-size:clamp(12px,calc(var(--sq)*.2),22px);text-align:center;color:#666" (fmt "~d" (1+ r)))
               (dolist (f files)
                 (let* ((i (+ (* r 8) f))
                        (p (svref pl i))
@@ -6013,7 +6019,7 @@ writes attributes as they are); empty for no sky."
                         :data-k (if p (string (cs-kind-char p)) "")
                         :data-c (cond ((null p) "") ((eq (cs-color p) :white) "w") (t "b"))
                         :data-dests (format nil "~{~d~^ ~}" dests)
-                        :style (format nil "width:min(64px,11.5vw);height:min(64px,11.5vw);padding:0;text-align:center;vertical-align:middle;cursor:~a;background:~a;font-size:min(46px,8.2vw);line-height:min(56px,10vw);~a~a"
+                        :style (format nil "width:var(--sq);height:var(--sq);padding:0;text-align:center;vertical-align:middle;cursor:~a;background:~a;font-size:calc(var(--sq)*.72);line-height:calc(var(--sq)*.875);~a~a"
                                        (if dests "grab" "pointer") bg
                                        ;; a piece giving check: a thin red outline (public-18b)
                                        (if (member i checkers) "box-shadow:inset 0 0 0 3px rgba(220,38,38,.9);" "")
@@ -6026,7 +6032,7 @@ writes attributes as they are); empty for no sky."
 
           (:tr (:td)
                (dolist (f files)
-                 (htm (:td :style "text-align:center;color:#666"
+                 (htm (:td :style "text-align:center;color:#666;font-size:clamp(12px,calc(var(--sq)*.2),22px)"
                            (str (string (code-char (+ 97 f))))))))))))
    ;; public-21: the bar over the board -- the game's state, whose move, and the Check pill
    (status-html
