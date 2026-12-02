@@ -538,6 +538,10 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                  (ps:chain src (start s))
                  (ps:chain src (stop (+ s dur 0.02)))))))
          (defun play-at (kind sq)
+           ;; a step through the move list is not a move: no sound while the board shows a review
+           (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+             (when (and tb (= (ps:chain tb (get-attribute "data-reviewing")) "1"))
+               (return-from play-at false)))
            (unless (and on (audio)) (return-from play-at false))
            (ps:try
             (let* ((k (ps:chain (-string (or kind "move")) (to-lower-case)))
