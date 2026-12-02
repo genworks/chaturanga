@@ -60,6 +60,18 @@
           (return))
         (sleep 0.2)))
 
+(defparameter *cs-reply-pause* 0.9
+  "The least seconds from a computer's search starting to its move being played.  The search
+answers in hundredths of a second, and a reply that reaches a page together with the player's
+own move is two plies at once, which the boards show with no slide and no last-move pulse; the
+pause lets the player's move (a 0.4 s slide, a 0.8 s jump) be seen first.")
+
+(defun cs-reply-pause (t0)
+  "Sleep what is left of *cs-reply-pause* since T0 (internal real time)."
+  (let ((left (- *cs-reply-pause*
+                 (/ (- (get-internal-real-time) t0) internal-time-units-per-second))))
+    (when (plusp left) (sleep left))))
+
 ;;; ---------------- seats and the shared table ----------------
 
 (defparameter *cs-away-seconds* 30)
@@ -156,10 +168,12 @@
                                (cs-run-search
                                 (lambda ()
                                   (cs-with-lock (the-object tbl (set-slot! :queued nil)))
-                                  (let ((res (if (/= gen (the-object tbl generation))
-                                                 nil
-                                                 (handler-case (the-object copy (engine-move strength))
-                                                   (error (e) (list :error (princ-to-string e)))))))
+                                  (let* ((t0 (get-internal-real-time))
+                                         (res (if (/= gen (the-object tbl generation))
+                                                  nil
+                                                  (handler-case (the-object copy (engine-move strength))
+                                                    (error (e) (list :error (princ-to-string e)))))))
+                                    (when (getf res :move) (cs-reply-pause t0))
                                     (the-object tbl (finish-think! gen moves res))))))))
            t))))
    (finish-think-raw! (gen moves res)
