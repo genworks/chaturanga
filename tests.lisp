@@ -502,6 +502,91 @@
                          (search "Enter" js) (search "Escape" js)))))
       (chaturanga::cs-with-lock (remhash tname chaturanga::*cs-tables*)))))
 
+(defun test-clock-pauses ()
+  ;; a seat left in mid-game stops the clock: the time away is nobody's
+  (let ((tbl (make-object 'chaturanga::chess-table :name "test-clk-pause"))
+        (w "visitorclkwhite3") (b "visitorclkblack4"))
+    (flet ((started () (the-object tbl chaturanga::clock-started-at))
+           (wms () (the-object tbl chaturanga::white-ms))
+           (bms () (the-object tbl chaturanga::black-ms)))
+      (the-object tbl (chaturanga::set-time-control! "5+0"))
+      (the-object tbl (chaturanga::take! w :white))
+      (the-object tbl (chaturanga::take! b :black))
+      (the-object tbl (chaturanga::play! w (sq "e2") (sq "e4")))
+      (the-object tbl (chaturanga::play! b (sq "e7") (sq "e5")))
+      ;; White has used 4 s when Black's seat is left
+      (the-object tbl (set-slot! :clock-started-at (- (chaturanga::cs-now-ms) 4000)))
+      (the-object tbl (chaturanga::leave! b))
+      (check "pause-leave-stops" (null (started)))
+      (check "pause-leave-charges-time-used" (<= 295000 (wms) 296000))
+      (let ((w0 (wms)) (b0 (bms)))
+        (the-object tbl (chaturanga::sweep!))
+        (check "pause-sweep-leaves-it" (and (null (started)) (= (wms) w0)
+                                            (eq (the-object tbl chaturanga::game-status) :playing)))
+        (the-object tbl (chaturanga::take! b :black))
+        (check "pause-retake-starts-from-now"
+               (and (integerp (started))
+                    (<= 0 (- (chaturanga::cs-now-ms) (started)) 2000)
+                    (= (wms) w0) (= (bms) b0)))
+        (check "pause-retake-no-flag" (eq (the-object tbl chaturanga::game-status) :playing)))
+      ;; left and taken again
+      (the-object tbl (chaturanga::leave! b))
+      (check "pause-leave-again" (null (started)))
+      (the-object tbl (chaturanga::take! b :black))
+      ;; a replay neither charges nor returns time, and the clock runs again after it
+      (the-object tbl (chaturanga::request-undo! w)) (the-object tbl (chaturanga::accept-undo! b))
+      (the-object tbl (chaturanga::request-undo! w)) (the-object tbl (chaturanga::accept-undo! b))
+      (check "pause-no-moves-no-clock" (and (null (moves-of tbl)) (null (started))))
+      (let ((w0 (wms)) (b0 (bms)))
+        (the-object tbl (chaturanga::request-redo! w t))
+        (the-object tbl (chaturanga::accept-redo! b))
+        (check "pause-replay-first-move-back" (wait-until (lambda () (= (length (moves-of tbl)) 1)) 5))
+        (check "pause-replay-clock-stands"
+               (or (null (the-object tbl chaturanga::replaying)) (null (started))))
+        (check "pause-replay-done"
+               (and (wait-until (lambda () (null (the-object tbl chaturanga::replaying))))
+                    (= (length (moves-of tbl)) 2)))
+        (check "pause-replay-clock-runs-again" (integerp (started)))
+        (check "pause-replay-time-untouched" (and (= (wms) w0) (= (bms) b0))))))
+  ;; a review ends when the game it reviews is taken back or begun again
+  (let* ((tname (format nil "test-rev-end-~d" (get-internal-real-time)))
+         (tbl (chaturanga::cs-find-table tname))
+         (w "visitorrevwhite5") (b "visitorrevblack6")
+         (pg (make-object 'chaturanga::app)))
+    (unwind-protect
+         (progn
+           (the-object tbl (chaturanga::take! w :white))
+           (the-object tbl (chaturanga::take! b :black))
+           (dolist (pair '(("e2" "e4") ("e7" "e5") ("g1" "f3") ("b8" "c6")))
+             (the-object tbl (chaturanga::play!
+                              (if (eq (the-object tbl chaturanga::turn) :white) w b)
+                              (sq (first pair)) (sq (second pair)))))
+           (the-object pg (set-slot! :my-table-name tname))
+           (the-object pg (set-slot! :bound-key w))
+           (the-object pg (chaturanga::sync!))
+           (the-object pg (chaturanga::set-review-ply 1))
+           ;; a move added leaves the review where it is
+           (the-object tbl (chaturanga::play! w (sq "f1") (sq "c4")))
+           (the-object pg (chaturanga::sync!))
+           (check "review-kept-on-move" (eql (the-object pg chaturanga::review-ply) 1))
+           ;; an undo ends it
+           (the-object tbl (chaturanga::request-undo! w)) (the-object tbl (chaturanga::accept-undo! b))
+           (the-object pg (chaturanga::sync!))
+           (check "review-ended-by-undo" (null (the-object pg chaturanga::review-ply)))
+           ;; and a new game: the old ply does not come back when the new game passes it
+           (the-object pg (chaturanga::set-review-ply 2))
+           (the-object tbl (chaturanga::new-game!))
+           (the-object pg (chaturanga::sync!))
+           (dolist (pair '(("d2" "d4") ("d7" "d5") ("c2" "c4") ("e7" "e6")))
+             (the-object tbl (chaturanga::play!
+                              (if (eq (the-object tbl chaturanga::turn) :white) w b)
+                              (sq (first pair)) (sq (second pair)))))
+           (the-object pg (chaturanga::sync!))
+           (check "review-not-back-on-new-game"
+                  (and (not (the-object pg (chaturanga::reviewing?)))
+                       (= (the-object pg (chaturanga::effective-ply)) 4))))
+      (chaturanga::cs-with-lock (remhash tname chaturanga::*cs-tables*)))))
+
 (defun run-all ()
   (let ((*pass* 0) (*fail* 0) (*failures* nil)
         (t0 (get-internal-real-time)))
@@ -513,6 +598,7 @@
     (test-security)
     (test-cad-meshes)
     (test-clocks)
+    (test-clock-pauses)
     (test-replay)
     (test-a11y)
     (let ((secs (/ (- (get-internal-real-time) t0) (float internal-time-units-per-second))))

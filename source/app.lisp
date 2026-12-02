@@ -986,6 +986,14 @@
                                                 (list-elements (the-object tb seats))))))))
        (unless (equal snap (the seen))
          (unless (equal (first snap) (first (the seen)))
+           ;; a review ends when the game is no longer the one being reviewed with moves
+           ;; added (an undo, a new game): its ply would otherwise come back into force,
+           ;; on another game, once that game grew past it
+           (let ((old (first (the seen))) (new (first snap)))
+             (when (and (the review-ply)
+                        (or (< (length new) (length old))
+                            (not (equal old (subseq new 0 (length old))))))
+               (the (set-slot! :review-ply nil))))
            (the (set-slot! :selected nil))
            (the (set-slot! :notice "")))
          (the (set-slot! :seen snap)))
