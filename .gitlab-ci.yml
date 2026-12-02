@@ -1,0 +1,139 @@
+# Copyright (C) 2026 Genworks International
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.  Distributed WITHOUT
+# ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+# GitLab CI for genworks/chaturanga -- A DRAFT, SWITCHED OFF.
+#
+# The `workflow` rule below starts no pipeline at all, whatever is pushed.
+# Switching it on is deleting that rule, once the open points at the foot
+# of this file are settled.
+#
+# Three stages:
+#
+#   cold-load  Load the system on a COLD Gendl image (genworks/gendl:devo-ccl,
+#              the image the Prompt Lab's VMs are built from), with the Prompt
+#              Lab under it; any warning or error fails.  Fetch the app's page
+#              from the image's own server.  Build the deployable single file
+#              (build/handover.lisp) and put it through the lab's admission
+#              checks (admit.lisp).  All of it is ci/cold-load.lisp.
+#   test       The browser regression (a headless Chromium driving two
+#              players through the flat board, the 3D board and the headset
+#              view).  NOT RUNNABLE YET: the rig is not in this repository.
+#   deploy     The single file, built again at this commit, sent to the
+#              deployment with pl-deploy.  Manual while this is a draft.
+#
+# Runner: the amd64 DOCKER executor (tag "amd64-docker"); every job runs
+# inside its image as the image's own user.
+
+workflow:
+  rules:
+    - when: never          # THE DRAFT'S OFF SWITCH: delete this rule to run pipelines
+
+stages:
+  - cold-load
+  - test
+  - deploy
+
+variables:
+  GIT_DEPTH: "1"
+  # The Prompt Lab lives in the demos repository, and depends on Monocle,
+  # a repository of its own.  Each is fetched as an archive (the image
+  # carries curl and tar, not git).
+  DEMOS_ARCHIVE: "https://github.com/genworks/demos/archive/refs/heads/devo.tar.gz"
+  MONOCLE_ARCHIVE: "https://gitlab.common-lisp.net/clo/monocle/-/archive/master/monocle-master.tar.gz"
+
+.fetch-lab: &fetch-lab
+  - rm -rf /tmp/chaturanga && cp -r "$CI_PROJECT_DIR" /tmp/chaturanga
+  - rm -rf /tmp/demos && mkdir /tmp/demos
+  - curl -fsSL "$DEMOS_ARCHIVE" | tar xz --strip-components=1 -C /tmp/demos
+  - rm -rf /tmp/monocle && mkdir /tmp/monocle
+  - curl -fsSL "$MONOCLE_ARCHIVE" | tar xz --strip-components=1 -C /tmp/monocle
+
+cold-load:
+  stage: cold-load
+  image: genworks/gendl:devo-ccl
+  tags:
+    - amd64-docker
+  script:
+    - *fetch-lab
+    - cd /opt/gendl
+    - CHATURANGA_DIR=/tmp/chaturanga DEMOS_DIR=/tmp/demos MONOCLE_DIR=/tmp/monocle
+      ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/ci/cold-load.lisp
+
+# The regression: today it runs on a development host against a live
+# server, from a rig kept outside this repository.  To run here it needs:
+# the rig (its driver, the specs, the phone check) moved into test/; an
+# image with node and Chromium (SwiftShader for the 3D board); the app
+# served from the cold image of the job above, as a service, at an address
+# the specs take from a variable.  About 45 minutes a run.
+regression:
+  stage: test
+  image: genworks/gendl:devo-ccl
+  tags:
+    - amd64-docker
+  needs: ["cold-load"]
+  script:
+    - echo "The browser regression is not in this repository yet (see the comment above)." && exit 1
+
+# Deploy: build the single file at this commit and send it with pl-deploy.
+#
+# The credential: the deployment's command-line token (pltok_..., made on
+# the lab's sheet under Monetize, "From the command line"; one deployment's
+# alone, kept at the front only as its hash), as a CI variable of type
+# FILE, MASKED and PROTECTED, so only protected branches and tags see it.
+# It is never printed: pl-deploy hands it to curl on standard input.
+#
+# --open: no private session is live in CI, so pl-deploy opens one first,
+# which holds a hangar slot while it runs, until the front takes a release
+# straight from CI.
+#
+# The files (skies, textures, the pieces' meshes) are not in this
+# repository.  Without --files a deployment keeps the files it has, which
+# is right for a release that changes code alone.  A release that changes
+# the pieces (solids.lisp) must send them again: see the open points.
+deploy:
+  stage: deploy
+  image: genworks/gendl:devo-ccl
+  tags:
+    - amd64-docker
+  needs: ["cold-load", "regression"]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+  environment:
+    name: chess
+  resource_group: chess          # two releases never race
+  variables:
+    PL_DEPLOY_NAME: "chess"
+    # set in the project's CI settings, not here:
+    #   PL_FRONT          the private front's address           (variable)
+    #   PL_DEPLOY_TOKEN   the deployment's command-line token   (FILE, masked, protected)
+  script:
+    - *fetch-lab
+    - cd /opt/gendl
+    - ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/build/handover.lisp
+      --eval "(chaturanga-build:write-handover \"$CI_PROJECT_DIR/chaturanga.lisp\" :commit \"$CI_COMMIT_SHA\")"
+      --eval "(uiop:quit 0)"
+    - mkdir -p "$HOME/.config/prompt-lab"
+    - chmod 600 "$PL_DEPLOY_TOKEN"
+    - printf 'front = %s\ntoken-file = %s\nwait = 180\n' "$PL_FRONT" "$PL_DEPLOY_TOKEN" > "$HOME/.config/prompt-lab/cli.conf"
+    - bash /tmp/demos/prompt-lab/cli/pl-deploy "$CI_PROJECT_DIR/chaturanga.lisp" --name "$PL_DEPLOY_NAME" --open
+  artifacts:
+    paths:
+      - chaturanga.lisp          # the file that was deployed, for the record
+    expire_in: 30 days
+
+# OPEN POINTS, before the off switch goes:
+#
+# 1. What starts a deploy: a push to main (as drafted), or a release tag.
+# 2. The files: kept on the deployment (as drafted), or carried by the
+#    pipeline -- an archive of the files folder fetched from where it is
+#    kept, or the pieces' meshes made in the job (they are made from
+#    solids.lisp) and the images kept beside them.
+# 3. The regression job (above).
+# 4. That the runner reaches the private front's address, and that
+#    pl-deploy's --open works from a job (it is proven from a shell).
