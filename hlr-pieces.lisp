@@ -1,7 +1,7 @@
 ;;; hlr-pieces.lisp -- in-house, not handed over: makes *cs-hlr-symbols*, the flat board's
 ;;; pieces (public-27), from the 3D pieces' own meshes by Gendl's hidden-line remover
 ;;; (geom-base hidden-line.lisp, the engine of base-view :hidden-lines :remove).  The look is
-;;; Dave's ruling of 2026-11-29 ("C looks good", tmp-shots/chess-lab/hlr/README.md): the
+;;; The user's ruling of 2026-11-29 ("C looks good", tmp-shots/chess-lab/hlr/README.md): the
 ;;; 12-degree tilt; per kind a height share of the square and a widening (never past 84% of
 ;;; it), centered on the square by its outline box; the king turned 90 degrees (the cross
 ;;; face-on), the bishop -90 (the cut a slash), the knight facing left; each drawing an

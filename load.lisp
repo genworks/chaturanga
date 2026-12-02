@@ -1,23 +1,22 @@
 ;;; load.lisp -- load Chaturanga in-house, outside the Prompt Lab.
 ;;;
-;;; chaturanga.lisp is ONE deployable model file, exactly what the lab's editor
-;;; holds: no header and no in-package line (the lab supplies both at a Deploy).
-;;; Here it is compiled in a package of its own and published at /chaturanga:
+;;; The code is the cl-lite codebase in source/ (file-ordering.sexp gives the order; the
+;;; .asd beside this file is generated from the .sexp files).  Here it is compiled and
+;;; loaded with cl-lite, which leaves the systems under it alone (an ASDF load of
+;;; :chaturanga would also check :prompt-lab, and reloading the lab in a running room
+;;; resets its settings), and published at /chaturanga:
 ;;;
 ;;;   (load "/projects/gw/chaturanga/load.lisp")
 ;;;
-;;; in a Gendl room that has the prompt-lab system loaded (the model's page
-;;; object is a prompt-lab:web-app).  Reload after every edit of the file.
+;;; in a Gendl room that has the prompt-lab system loaded (the app is a
+;;; prompt-lab:web-app).  Load again after every edit; cl-lite recompiles what changed.
+;;; The single file the Prompt Lab deploys is built from the same files by
+;;; build/handover.lisp.
 
 (in-package :gdl-user)
 
-(unless (find-package :chaturanga)
-  (eval '(gwl:define-package :chaturanga)))
-
-(let* ((here (directory-namestring (or *load-truename* "/projects/gw/chaturanga/")))
-       (source (merge-pathnames "chaturanga.lisp" here))
-       (*package* (find-package :chaturanga)))
-  (load (compile-file source :output-file "/tmp/chaturanga-in-house.fasl")))
+(let ((here (directory-namestring (or *load-truename* "/projects/gw/chaturanga/"))))
+  (gdl:cl-lite here))
 
 (gwl:publish-gwl-app "/chaturanga" (intern "APP" :chaturanga))
 
