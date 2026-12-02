@@ -200,6 +200,9 @@ body.chess-menu-open #chess-scrim{display:block}
 .chess-row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .chess-row button{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #d1d5db;background:#fff;font:inherit;cursor:pointer}
 .chess-label{font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px}
+.chess-slide{display:grid;grid-template-columns:1fr auto;gap:0 10px;align-items:center;margin:4px 0;font-size:14px}
+.chess-slide input{grid-column:1/3;width:100%;min-height:44px;margin:0}
+.chess-slide output{color:#6b7280;font-variant-numeric:tabular-nums}
 .chess-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:4px 0 8px}
 .chess-tiles button{width:100%;height:68px;border-radius:8px;border:2px solid transparent;position:relative;cursor:pointer;padding:0;color:#fff;font-size:12px;text-align:left;background-repeat:no-repeat}
 .chess-tiles button span{position:absolute;left:4px;right:2px;bottom:2px;text-shadow:0 0 3px #000,0 0 2px #000;line-height:1.1}
@@ -284,8 +287,14 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                               (sc (ps:chain el (closest "#chess-scrim")))
                               (pk (ps:chain el (closest "[data-pick-for]")))
                               (pc (ps:chain el (closest "[data-pick-check]")))
-                              (hz (ps:chain el (closest "[data-xr-hz]"))))
+                              (hz (ps:chain el (closest "[data-xr-hz]")))
+                              (rs (ps:chain el (closest "#chess-shape-reset"))))
                           (cond (mb (set-open (not (is-open))))
+                                (rs (ps:chain (qa "input[data-shape]")
+                                              (for-each (lambda (r)
+                                                          (setf (ps:@ r value) (ps:chain r (get-attribute "data-default")))
+                                                          (shape-label r))))
+                                    (shape-send))
                                 (sc (set-open false))
                                 (pk (let ((s (q (ps:chain pk (get-attribute "data-pick-for"))))
                                           (v (ps:chain pk (get-attribute "data-pick-value"))))
@@ -303,6 +312,24 @@ and the 3D view's height follow it, and the page widens to hold the board beside
        (ps:chain document
                  (add-event-listener "keydown"
                                      (lambda (e) (when (and (= (ps:@ e key) "Escape") (is-open)) (set-open false)))))
+       ;; the Piece shapes sliders: the number beside a slider follows it as it moves; when it is
+       ;; let go, every slider's letter and value go into the shape field, whose change the
+       ;; server answers with the pieces in that shape
+       (defun shape-label (r)
+         (let ((o (and (ps:@ r parent-node) (ps:chain r parent-node (query-selector "output")))))
+           (when o (setf (ps:@ o text-content) (+ (ps:@ r value) (or (ps:chain r (get-attribute "data-unit")) ""))))))
+       (defun shape-send ()
+         (let ((f (q "#chess-shape-field input")) (v ""))
+           (ps:chain (qa "input[data-shape]")
+                     (for-each (lambda (r) (setf v (+ v (ps:chain r (get-attribute "data-shape")) (ps:@ r value))))))
+           (when (and f (not (= (ps:@ f value) v)))
+             (setf (ps:@ f value) v)
+             (ps:chain f (dispatch-event (ps:new (-event "change" (ps:create :bubbles t))))))))
+       (defun shape-slider (e)
+         (let ((r (ps:@ e target)))
+           (if (and r (ps:@ r matches) (ps:chain r (matches "input[data-shape]"))) r nil)))
+       (ps:chain document (add-event-listener "input" (lambda (e) (let ((r (shape-slider e))) (when r (shape-label r))))))
+       (ps:chain document (add-event-listener "change" (lambda (e) (let ((r (shape-slider e))) (when r (shape-label r) (shape-send))))))
        (defun sync ()
          (let ((c (cb3d)) (h (q "#chess-3d-size")))
            (ps:chain document body class-list (toggle "chess-at" (not (not (q "table.chess-board")))))
