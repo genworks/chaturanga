@@ -1,0 +1,73 @@
+# Chaturanga
+
+Chess written in Gendl: two people in two browsers, or one against the
+computer, on a flat board, a 3D park board, or in a headset (WebXR).
+AGPL-3.0-or-later.
+
+## The code
+
+A cl-lite codebase.  The files in `source/`, in the order
+`source/file-ordering.sexp` gives:
+
+| File | What it holds |
+|---|---|
+| `package.lisp` | the `chaturanga` package |
+| `rules.lisp` | squares and moves, the pieces as objects, attacks, pins, checks |
+| `engine.lisp` | the computer player: evaluation, move ordering, the search |
+| `position.lisp` | a position as a tree of Gendl objects, and the game |
+| `table.lisp` | the shared table: seats, locks, the search slots, the registry |
+| `experiment.lisp` | computer against computer: games, records, PGN |
+| `solids.lisp` | the 3D pieces as NURBS solids and their mesh generator |
+| `flat-board.lisp` | the flat board: piece drawings and its script |
+| `three-d.lisp` | the 3D board and the headset: its script, piece textures |
+| `doors.lisp` | the files the page fetches: skies, textures, meshes |
+| `page.lisp` | the page's parts: landing, Games list, bar, menu, scripts |
+| `app.lisp` | the app object, the one form that names the Prompt Lab |
+
+`chaturanga.asd` is generated from the `.sexp` files beside it by
+`(gdl:cl-lite "<this directory>/" :create-asd-file? t)`.  Never edit
+it by hand: change the `.sexp` files and generate it again.
+
+## Loading it
+
+In a Gendl image with the Prompt Lab loaded (`prompt-lab` from the
+genworks/demos repository; the app object is a `prompt-lab:web-app`),
+with a checkout of genworks/sky-textures (the skies) beside this one:
+
+```lisp
+(load "<this directory>/load.lisp")   ; compiles and loads source/, publishes /chaturanga
+```
+
+or through ASDF, with this directory on the source registry:
+`(asdf:load-system :chaturanga)`.
+
+## The single file
+
+The Prompt Lab deploys one model file with no package forms.
+`build/handover.lisp` makes it from `source/`: the files in order,
+`package.lisp` left out, each from the line after its `in-package`
+form, with one comment line naming the commit first.  The libraries'
+files the app needs come ahead of them (today sky-textures'
+`sets.lisp`), each the same way.  It is a build
+product, never committed:
+
+```lisp
+(load "build/handover.lisp")
+(chaturanga-build:write-handover "/tmp/chaturanga.lisp" :commit "<sha>")
+```
+
+`admit.lisp` runs the lab's admission checks on such a file.
+
+## The pieces' files
+
+The page loads the skies, the board and piece textures and the
+pieces' meshes from the deployment's files.  The skies come from
+genworks/sky-textures; the rest are kept outside this repository; `piece-files.lisp` writes the meshes from
+`solids.lisp`, and `hlr-pieces.lisp` draws the flat board's pieces
+from them.
+
+## CI
+
+`.gitlab-ci.yml` is a draft and switched off.  `ci/cold-load.lisp` is
+its first job, and runs by hand in a fresh `genworks/gendl:devo-ccl`
+container (its header says how).

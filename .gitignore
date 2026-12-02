@@ -1,0 +1,12 @@
+# cl-lite's compiled files (bin/source/ beside source/)
+bin/
+*.fasl
+*.lx64fsl
+*.dx64fsl
+*.sx64fsl
+system-index.txt
+# the single deployable file is a build product (build/handover.lisp)
+/chaturanga.lisp
+*~
+.#*
+**/#*#

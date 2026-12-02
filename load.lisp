@@ -1,23 +1,30 @@
 ;;; load.lisp -- load Chaturanga in-house, outside the Prompt Lab.
 ;;;
-;;; chaturanga.lisp is ONE deployable model file, exactly what the lab's editor
-;;; holds: no header and no in-package line (the lab supplies both at a Deploy).
-;;; Here it is compiled in a package of its own and published at /chaturanga:
+;;; The code is the cl-lite codebase in source/ (file-ordering.sexp gives the order; the
+;;; .asd beside this file is generated from the .sexp files).  Here it is compiled and
+;;; loaded with cl-lite, which leaves the systems under it alone (an ASDF load of
+;;; :chaturanga would also check :prompt-lab, and reloading the lab in a running room
+;;; resets its settings), and published at /chaturanga:
 ;;;
 ;;;   (load "/projects/gw/chaturanga/load.lisp")
 ;;;
-;;; in a Gendl room that has the prompt-lab system loaded (the model's page
-;;; object is a prompt-lab:web-app).  Reload after every edit of the file.
+;;; in a Gendl room that has the prompt-lab system loaded (the app is a
+;;; prompt-lab:web-app), with a sky-textures checkout beside this one (the skies' sets
+;;; and files; SKY_TEXTURES_DIR names another place).  Load again after every edit; cl-lite recompiles what changed.
+;;; The single file the Prompt Lab deploys is built from the same files by
+;;; build/handover.lisp.
 
 (in-package :gdl-user)
 
-(unless (find-package :chaturanga)
-  (eval '(gwl:define-package :chaturanga)))
-
+;; The sky-textures library first (a checkout beside this one; SKY_TEXTURES_DIR names another),
+;; with its skies/ directory set, since cl-lite does not register it with ASDF.
 (let* ((here (directory-namestring (or *load-truename* "/projects/gw/chaturanga/")))
-       (source (merge-pathnames "chaturanga.lisp" here))
-       (*package* (find-package :chaturanga)))
-  (load (compile-file source :output-file "/tmp/chaturanga-in-house.fasl")))
+       (skies (truename (uiop:ensure-directory-pathname
+                         (or (uiop:getenv "SKY_TEXTURES_DIR")
+                             (merge-pathnames "../sky-textures/" (uiop:ensure-directory-pathname here)))))))
+  (gdl:cl-lite skies)
+  (setf (symbol-value (find-symbol "*SKY-DIRECTORY*" :sky-textures)) (merge-pathnames "skies/" skies))
+  (gdl:cl-lite here))
 
 (gwl:publish-gwl-app "/chaturanga" (intern "APP" :chaturanga))
 
@@ -37,3 +44,5 @@
       (dolist (k stale) (remhash k exact)))))
 (net.aserve:publish-directory :prefix "/chaturanga-files/"
                               :destination "/projects/tmp-shots/chess-lab/sky-atlas-25/")
+;; the skies and their thumbnails from the sky-textures library, as exact entries ahead of the folder
+(uiop:symbol-call :sky-textures :publish-skies "/chaturanga-files/")
