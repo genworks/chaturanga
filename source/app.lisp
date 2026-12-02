@@ -8,11 +8,11 @@
   :input-slots
   ((title "Chess")
    ;; the skies, the landing's picture of the 3D board, the sky tiles' sprite, the board's
-   ;; textures, the pieces' meshes and (public-24) their texture atlases, shown to the browser
-   ;; by the lab's files door (at most 24 files and 10 MB a deployment: 23 files, 8,041,938
-   ;; bytes, sky-atlas-24)
+   ;; textures, the pieces' meshes, (public-24) their texture atlases and the pieces as print
+   ;; solids, shown to the browser by the lab's files door (at most 24 files and 10 MB a
+   ;; deployment: 24 files, 8,893,564 bytes, sky-atlas-25; the door has room for no more files)
    (public-files (append (cs-sky-files) (list "chess-3d.jpg" *cs-sky-thumbs*) *cs-board-files* (mapcar #'cdr *cs-piece-files*)
-                         *cs-piece-tex-files*))
+                         *cs-piece-tex-files* (list *cs-print-file*)))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -272,12 +272,13 @@
                 (:select :id "chess-stl-kind" :aria-label "Piece to export as STL"
                          :style "min-height:44px;padding:0 10px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font:inherit"
                   (:option :value "K" "King (100 mm)")
-                  (:option :value "Q" "Queen (90 mm)")
+                  (:option :value "Q" "Queen (89 mm)")
                   (:option :value "R" "Rook (64 mm)")
                   (:option :value "B" "Bishop (80 mm)")
-                  (:option :value "N" "Knight (72 mm)")
-                  (:option :value "P" "Pawn (48 mm)"))
-                (:button :type "button" :id "chess-stl-btn"
+                  (:option :value "N" "Knight (75 mm)")
+                  (:option :value "P" "Pawn (51 mm)"))
+                ;; the closed solids (cs-write-print-files), from which the script writes the STL
+                (:button :type "button" :id "chess-stl-btn" :data-print (cs-amp (cs-sky-url *cs-print-file*))
                          :onclick "window.chessDownloadStl&&window.chessDownloadStl(document.getElementById('chess-stl-kind').value,this)"
                          "Download piece STL"))
               ;; public-22: how often this server re-synced a stale board (heal-board!)
@@ -737,7 +738,25 @@
                                   "Accept draw")
                          (:button :type "button" :style *cs-btn*
                                   :onclick (the (gdl-ajax-call :function-key :decline-draw :form-controls (list (the act-key-control))))
-                                  "Decline"))))))
+                                  "Decline")))))
+          ;; public-30: a redo asked for, as an undo is
+          (let ((ro (the-object tbl redo-offer)))
+            (when (and mine ro (eq (the-object tbl game-status) :playing))
+              (if (eq (first ro) mine)
+                  (htm (:p :style "color:#1d4ed8;font-weight:600"
+                           "Redo requested (waiting for opponent). "
+                           (:button :type "button" :style *cs-btn*
+                                    :onclick (the (gdl-ajax-call :function-key :decline-redo :form-controls (list (the act-key-control))))
+                                    "Cancel")))
+                  (htm (:p :style "color:#1d4ed8;font-weight:600"
+                           (fmt "~a asks to redo ~:[the last undo~;every move taken back~]. "
+                                (if (eq (first ro) :white) "White" "Black") (second ro))
+                           (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#047857")
+                                    :onclick (the (gdl-ajax-call :function-key :accept-redo :form-controls (list (the act-key-control))))
+                                    "Accept redo")
+                           (:button :type "button" :style *cs-btn*
+                                    :onclick (the (gdl-ajax-call :function-key :decline-redo :form-controls (list (the act-key-control))))
+                                    "Decline")))))))
         (when (plusp (length (the notice)))
           (htm (:p :style "color:#b91c1c" (esc (the notice)))))
         (:p :style "margin:10px 0"
@@ -751,6 +770,17 @@
                             "New game")
                    (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :undo-move :form-controls (list (the act-key-control)))) "Undo")
+                   ;; public-30: shown while there are moves Undo took back
+                   (cond ((the-object tbl replaying)
+                          (htm (:span :class "chess-replaying" :style "margin-right:8px;color:#2563eb;font-weight:600" "Replaying...")))
+                         ((and (the-object tbl redo) (null (the-object tbl redo-offer))
+                               (eq (the-object tbl game-status) :playing))
+                          (htm (:button :type "button" :style *cs-btn*
+                                        :onclick (the (gdl-ajax-call :function-key :redo-move :form-controls (list (the act-key-control))))
+                                        "Redo")
+                               (:button :type "button" :style *cs-btn*
+                                        :onclick (the (gdl-ajax-call :function-key :redo-all :form-controls (list (the act-key-control))))
+                                        "Redo all"))))
                    (when (and (the-object tbl both-seated?) (eq (the-object tbl game-status) :playing))
                      (htm (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#b91c1c")
                                    :onclick (concatenate 'string
@@ -1297,6 +1327,30 @@
    (decline-undo ()
      (when (and (the shared) (the (act-ok?)) (the (my-color)))
        (the-object (the shared) (decline-undo! (the visitor-id)))
+       (the (sync!)))
+     nil)
+   ;; public-30: Redo and Redo all, for the two seated players as Undo is
+   (redo-move ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (request-redo! (the visitor-id) nil))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (redo-all ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (request-redo! (the visitor-id) t))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (accept-redo ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (accept-redo! (the visitor-id)))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (decline-redo ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (decline-redo! (the visitor-id)))
        (the (sync!)))
      nil)
    (resign-game ()
