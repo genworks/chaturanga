@@ -213,6 +213,64 @@
     (check "status-resigned" (eq (the-object tbl chaturanga::game-status) :resigned))
     (check "resigned-by-white" (eq (the-object tbl chaturanga::resigned-by) :white))))
 
+;;; public-30: Redo and Redo all.  A replay puts one move back every 1.8 s, so these wait for it.
+(defun wait-until (fn &optional (secs 15))
+  (loop repeat (* secs 10)
+        until (funcall fn)
+        do (sleep 0.1))
+  (funcall fn))
+
+(defun moves-of (tbl) (the-object tbl chaturanga::game chaturanga::moves))
+
+(defun test-redo ()
+  ;; between two people: asked for and agreed to, as Undo is
+  (let ((tbl (make-object 'chaturanga::chess-table :name "test-redo"))
+        (w "visitorwhite5555") (b "visitorblack6666"))
+    (the-object tbl (chaturanga::take! w :white))
+    (the-object tbl (chaturanga::take! b :black))
+    (dolist (pair '(("e2" "e4") ("e7" "e5") ("g1" "f3")))
+      (the-object tbl (chaturanga::play! (if (eq (the-object tbl chaturanga::turn) :white) w b)
+                                         (sq (first pair)) (sq (second pair)))))
+    (let ((full (copy-list (moves-of tbl))))
+      (the-object tbl (chaturanga::request-undo! w)) (the-object tbl (chaturanga::accept-undo! b))
+      (the-object tbl (chaturanga::request-undo! w)) (the-object tbl (chaturanga::accept-undo! b))
+      (check "redo-stack-2" (= (length (the-object tbl chaturanga::redo)) 2))
+      (check "redo-watcher" (eq (the-object tbl (chaturanga::request-redo! "visitornobody777" nil)) :watcher))
+      (check "redo-offer-2h" (eq (the-object tbl (chaturanga::request-redo! w nil)) :offered))
+      (check "redo-offer-kept-moves" (= (length (moves-of tbl)) 1))
+      (check "redo-decline-2h" (eq (the-object tbl (chaturanga::decline-redo! b)) :ok))
+      (check "redo-all-offer-2h" (eq (the-object tbl (chaturanga::request-redo! b t)) :offered))
+      (check "redo-accept-2h" (eq (the-object tbl (chaturanga::accept-redo! w)) :ok))
+      (check "redo-refuses-moves-meanwhile"
+             (eq (the-object tbl (chaturanga::play! b (sq "d7") (sq "d6"))) :replaying))
+      (check "redo-all-replayed"
+             (and (wait-until (lambda () (null (the-object tbl chaturanga::replaying))))
+                  (equal (moves-of tbl) full)))
+      (check "redo-stack-empty" (null (the-object tbl chaturanga::redo)))
+      ;; a new move empties what Undo took back
+      (the-object tbl (chaturanga::request-undo! b)) (the-object tbl (chaturanga::accept-undo! w))
+      (check "redo-after-undo" (= (length (the-object tbl chaturanga::redo)) 1))
+      (check "redo-new-move" (eq (the-object tbl (chaturanga::play! w (sq "d2") (sq "d4"))) :ok))
+      (check "redo-emptied-by-move" (null (the-object tbl chaturanga::redo)))
+      (check "redo-nothing-left" (eq (the-object tbl (chaturanga::request-redo! w nil)) :nothing))))
+  ;; against the computer: at once, and its reply is put back, not searched again
+  (let ((tbl (make-object 'chaturanga::chess-table :name "test-redo-c"))
+        (w "visitorwhite7777"))
+    (the-object tbl (chaturanga::take! w :white))
+    (the-object tbl (chaturanga::seat-computer! :black :easy))
+    (the-object tbl (chaturanga::play! w (sq "e2") (sq "e4")))
+    (check "redo-c-replied" (wait-until (lambda () (= (length (moves-of tbl)) 2))))
+    (let ((two (copy-list (moves-of tbl))))
+      (the-object tbl (chaturanga::request-undo! w))
+      (check "redo-c-undo-2" (null (moves-of tbl)))
+      (check "redo-c-at-once" (eq (the-object tbl (chaturanga::request-redo! w nil)) :ok))
+      (check "redo-c-replayed"
+             (and (wait-until (lambda () (null (the-object tbl chaturanga::replaying))))
+                  (equal (moves-of tbl) two)))
+      ;; the computer plays on after a replay
+      (the-object tbl (chaturanga::play! w (sq "d2") (sq "d4")))
+      (check "redo-c-plays-on" (wait-until (lambda () (= (length (moves-of tbl)) 4)))))))
+
 (defun test-engine ()
   ;; Medium defends Mate-in-1 (Ra1#)
   (let* ((p-m1 (parse-fen "6k1/5ppp/8/8/8/8/r4PPP/6K1 w - - 0 1"))
@@ -297,6 +355,7 @@
     (test-perft)
     (test-edge-cases)
     (test-live-draws-and-table)
+    (test-redo)
     (test-engine)
     (test-security)
     (test-cad-meshes)

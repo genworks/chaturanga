@@ -673,7 +673,25 @@
                                   "Accept draw")
                          (:button :type "button" :style *cs-btn*
                                   :onclick (the (gdl-ajax-call :function-key :decline-draw :form-controls (list (the act-key-control))))
-                                  "Decline"))))))
+                                  "Decline")))))
+          ;; public-30: a redo asked for, as an undo is
+          (let ((ro (the-object tbl redo-offer)))
+            (when (and mine ro (eq (the-object tbl game-status) :playing))
+              (if (eq (first ro) mine)
+                  (htm (:p :style "color:#1d4ed8;font-weight:600"
+                           "Redo requested (waiting for opponent). "
+                           (:button :type "button" :style *cs-btn*
+                                    :onclick (the (gdl-ajax-call :function-key :decline-redo :form-controls (list (the act-key-control))))
+                                    "Cancel")))
+                  (htm (:p :style "color:#1d4ed8;font-weight:600"
+                           (fmt "~a asks to redo ~:[the last undo~;every move taken back~]. "
+                                (if (eq (first ro) :white) "White" "Black") (second ro))
+                           (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#047857")
+                                    :onclick (the (gdl-ajax-call :function-key :accept-redo :form-controls (list (the act-key-control))))
+                                    "Accept redo")
+                           (:button :type "button" :style *cs-btn*
+                                    :onclick (the (gdl-ajax-call :function-key :decline-redo :form-controls (list (the act-key-control))))
+                                    "Decline")))))))
         (when (plusp (length (the notice)))
           (htm (:p :style "color:#b91c1c" (esc (the notice)))))
         (:p :style "margin:10px 0"
@@ -687,6 +705,17 @@
                             "New game")
                    (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :undo-move :form-controls (list (the act-key-control)))) "Undo")
+                   ;; public-30: shown while there are moves Undo took back
+                   (cond ((the-object tbl replaying)
+                          (htm (:span :class "chess-replaying" :style "margin-right:8px;color:#2563eb;font-weight:600" "Replaying...")))
+                         ((and (the-object tbl redo) (null (the-object tbl redo-offer))
+                               (eq (the-object tbl game-status) :playing))
+                          (htm (:button :type "button" :style *cs-btn*
+                                        :onclick (the (gdl-ajax-call :function-key :redo-move :form-controls (list (the act-key-control))))
+                                        "Redo")
+                               (:button :type "button" :style *cs-btn*
+                                        :onclick (the (gdl-ajax-call :function-key :redo-all :form-controls (list (the act-key-control))))
+                                        "Redo all"))))
                    (when (and (the-object tbl both-seated?) (eq (the-object tbl game-status) :playing))
                      (htm (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#b91c1c")
                                    :onclick (concatenate 'string
@@ -1157,6 +1186,30 @@
    (decline-undo ()
      (when (and (the shared) (the (act-ok?)) (the (my-color)))
        (the-object (the shared) (decline-undo! (the visitor-id)))
+       (the (sync!)))
+     nil)
+   ;; public-30: Redo and Redo all, for the two seated players as Undo is
+   (redo-move ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (request-redo! (the visitor-id) nil))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (redo-all ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (request-redo! (the visitor-id) t))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (accept-redo ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (accept-redo! (the visitor-id)))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (decline-redo ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (decline-redo! (the visitor-id)))
        (the (sync!)))
      nil)
    (resign-game ()
