@@ -24,47 +24,6 @@
 (defun cs-mean (xs) (if xs (/ (reduce #'+ xs) (length xs)) 0))
 (defun cs-pts (x) (format nil "~,1f" x))
 
-(defun cs-san (p m np)
-  "Standard algebraic notation of move M made from position P, leading to NP."
-  (let* ((pl (the-object p placement)) (from (first m)) (to (second m)) (kind (third m))
-         (piece (svref pl from)) (k (cs-kind-char piece))
-         (capture (or (svref pl to) (eq kind :ep)))
-         (suffix (cond ((eq (the-object np status) :checkmate) "#")
-                       ((the-object np in-check?) "+")
-                       (t ""))))
-    (cond ((eq kind :castle-k) (format nil "O-O~a" suffix))
-          ((eq kind :castle-q) (format nil "O-O-O~a" suffix))
-          ((char= k #\P)
-           (format nil "~a~a~a~a"
-                   (if capture (format nil "~ax" (code-char (+ 97 (cs-file from)))) "")
-                   (cs-sq-name to) (if (eq kind :promo) "=Q" "") suffix))
-          (t (let* ((others (loop for o in (the-object p legal-moves)
-                                  when (and (= (second o) to) (/= (first o) from)
-                                            (eq (svref pl (first o)) piece))
-                                    collect (first o)))
-                    (dis (cond ((null others) "")
-                               ((notany (lambda (o) (= (cs-file o) (cs-file from))) others)
-                                (string (code-char (+ 97 (cs-file from)))))
-                               ((notany (lambda (o) (= (cs-rank o) (cs-rank from))) others)
-                                (format nil "~d" (1+ (cs-rank from))))
-                               (t (cs-sq-name from)))))
-               (format nil "~a~a~a~a~a" k dis (if capture "x" "") (cs-sq-name to) suffix))))))
-
-(defun cs-pgn-text (game-no white black result reason san plies)
-  (let ((words nil))
-    (loop for s in san for i from 0
-          do (when (evenp i) (push (format nil "~d." (1+ (floor i 2))) words))
-             (push s words))
-    (push result words)
-    (let ((lines nil) (line ""))
-      (dolist (w (nreverse words))
-        (cond ((zerop (length line)) (setf line w))
-              ((> (+ (length line) 1 (length w)) 78) (push line lines) (setf line w))
-              (t (setf line (concatenate 'string line " " w)))))
-      (push line lines)
-      (format nil "[Event \"Computer vs computer\"]~%[Site \"?\"]~%[Date \"????.??.??\"]~%[Round \"~d\"]~%[White \"~a\"]~%[Black \"~a\"]~%[Result \"~a\"]~%[Termination \"~a\"]~%[PlyCount \"~d\"]~%~%~{~a~^~%~}"
-              game-no white black result reason plies (nreverse lines)))))
-
 ;; A finished game, as data.  Everything shown about it is computed from these inputs.
 (define-object chess-record ()
   :input-slots (game-no a-white? strength-a strength-b result reason moves san white-times black-times)

@@ -198,11 +198,27 @@ body.chess-menu-open #chess-scrim{display:block}
 .chess-row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
 .chess-row button{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #d1d5db;background:#fff;font:inherit;cursor:pointer}
 .chess-label{font-size:12px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;margin:8px 0 2px}
-.chess-tiles{display:grid;grid-template-columns:repeat(auto-fill,96px);gap:6px;margin:4px 0 8px}
-.chess-tiles button{width:96px;height:60px;border-radius:8px;border:2px solid transparent;position:relative;cursor:pointer;padding:0;color:#fff;font-size:12px;text-align:left;background-size:1248px 60px;background-repeat:no-repeat}
+.chess-tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:4px 0 8px}
+.chess-tiles button{width:100%;height:68px;border-radius:8px;border:2px solid transparent;position:relative;cursor:pointer;padding:0;color:#fff;font-size:12px;text-align:left;background-repeat:no-repeat}
 .chess-tiles button span{position:absolute;left:4px;right:2px;bottom:2px;text-shadow:0 0 3px #000,0 0 2px #000;line-height:1.1}
 .chess-tiles button.on{border-color:#2563eb;box-shadow:0 0 0 2px #2563eb}
 .chess-moves-list td{padding:1px 10px 1px 0;font:13px ui-monospace,monospace}.chess-mn{color:#6b7280}
+.chess-captured{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 10px;padding:6px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;color:#374151}
+.chess-cap-side{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px}
+.chess-cap-lbl{font-weight:600;margin-right:4px;color:#4b5563}
+.chess-cap-side .chess-g{width:22px;height:22px;display:inline-block;margin:0}
+.chess-mat-diff{font-weight:700;color:#047857;margin-left:4px}
+.chess-pgn-box{margin-top:8px;border-top:1px solid #e5e7eb;padding-top:4px}
+.chess-pgn-box>summary{cursor:pointer;font-size:13px;font-weight:600;color:#374151;min-height:36px;display:flex;align-items:center}
+.chess-pgn-box textarea{width:100%;font-family:ui-monospace,monospace;font-size:12px;border:1px solid #d1d5db;border-radius:6px;padding:6px;box-sizing:border-box;margin:4px 0}
+.chess-promo-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10050}
+.chess-promo-box{background:#fff;border-radius:12px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:360px;width:92vw;text-align:center}
+.chess-promo-title{font-weight:700;font-size:16px;color:#111827;margin-bottom:12px}
+.chess-promo-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.chess-promo-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid #d1d5db;border-radius:10px;background:#f9fafb;cursor:pointer;font-size:13px;color:#111827;min-height:44px}
+.chess-promo-btn:hover{background:#eff6ff;border-color:#2563eb}
+.chess-promo-btn .chess-g{width:46px;height:46px}
+.chess-promo-cancel{padding:8px 16px;min-height:40px;border:1px solid #d1d5db;border-radius:8px;background:#fff;cursor:pointer;font-size:14px;color:#374151}
 .chess-under p{margin:4px 0}
 .chess-note{font-size:13px;color:#6b7280}
 body:not(.chess-at) .chess-at-table{display:none}
@@ -291,7 +307,20 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                (ps:try (ps:chain local-storage (remove-item "chess-table")) (:catch (x) nil))
                (let ((l (if (ps:@ window chess-link-for) (ps:chain window (chess-link-for "x")) "")))
                  (setf (ps:@ location href) (ps:chain l (replace (ps:regex "/[?&]table=x$/") ""))))))
-       ;; the first press arms a button (New game) for 4 s; the second goes ahead
+       ;; copy PGN from the Game menu disclosure
+       (setf (ps:@ window chess-copy-pgn)
+             (lambda (btn)
+               (let ((ta (q "#chess-pgn-text")))
+                 (when ta
+                   (ps:try (if (ps:@ navigator clipboard)
+                               (ps:chain navigator clipboard (write-text (ps:@ ta value)))
+                               (progn (ps:chain ta (select)) (ps:chain document (exec-command "copy"))))
+                           (:catch (x) nil))
+                   (when btn
+                     (let ((old (ps:@ btn text-content)))
+                       (setf (ps:@ btn text-content) "Copied")
+                       (set-timeout (lambda () (setf (ps:@ btn text-content) old)) 2000)))))))
+       ;; the first press arms a button (New game, Resign) for 4 s; the second goes ahead
        (setf (ps:@ window chess-arm)
              (lambda (btn label)
                (if (= (ps:@ btn dataset armed) "1")
@@ -444,6 +473,11 @@ and the 3D view's height follow it, and the page widens to hold the board beside
 (defparameter *cs-page-body-js*
   (cs-ps
    '(progn
+     (defun ls-get (k) (ps:try (ps:chain local-storage (get-item k)) (:catch (x) nil)))
+     (defun ls-set (k v) (ps:try (ps:chain local-storage (set-item k v)) (:catch (x) nil)))
+     (defun ss-get (k) (ps:try (ps:chain session-storage (get-item k)) (:catch (x) nil)))
+     (defun ss-set (k v) (ps:try (ps:chain session-storage (set-item k v)) (:catch (x) nil)))
+     (defun ss-del (k) (ps:try (ps:chain session-storage (remove-item k)) (:catch (x) nil)))
      (defun banner (m)
        (let ((b (ps:chain document (get-element-by-id "chess-net"))))
          (unless b
@@ -506,7 +540,7 @@ and the 3D view's height follow it, and the page widens to hold the board beside
          (when e
            (let ((tt (ps:chain e (get-attribute "data-table"))))
              (when tt
-               (ps:chain local-storage (set-item "chess-table" tt))
+               (ls-set "chess-table" tt)
                (let ((l (link-for tt)))
                  (unless (eql (ps:@ e value) l) (setf (ps:@ e value) l))))))))
      (defun look ()
@@ -529,7 +563,7 @@ and the 3D view's height follow it, and the page widens to hold the board beside
      (ps:var still 0)
      (defun recent ()
        (< (- (ps:chain -date (now))
-             (parse-int (or (ps:chain session-storage (get-item "chess-reload")) "0") 10))
+             (parse-int (or (ss-get "chess-reload") "0") 10))
           120000))
      ;; the watchdog: the page's beat attribute stuck for three looks means the stream is gone;
      ;; reload, unless the visitor is typing or a reload was tried in the last two minutes
@@ -553,43 +587,42 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                    (ps:chain (fetch (ps:@ location href) (ps:create :cache "no-store"))
                              (then (lambda (r)
                                      (when (and (ps:@ r ok) (not (recent)))
-                                       (ps:chain session-storage
-                                                 (set-item "chess-reload" (-string (ps:chain -date (now)))))
+                                       (ss-set "chess-reload" (-string (ps:chain -date (now))))
                                        (ps:chain location (reload)))))
                              (catch (lambda ())))))))))
      ;; no gdlAjax: a script of the page did not arrive; reload up to three times, slower each time
      (if (not (eql (typeof gdl-ajax) "function"))
-         (let ((tries (or (parse-int (or (ps:chain session-storage (get-item "chess-retry")) "0") 10) 0)))
+         (let ((tries (or (parse-int (or (ss-get "chess-retry") "0") 10) 0)))
            (if (>= tries 3)
                (banner (+ "The page did not load completely" (why) ". Please reload in a minute."))
                (progn
                  (banner (+ "The page did not load completely" (why) ". Reloading..."))
-                 (ps:chain session-storage (set-item "chess-retry" (-string (+ tries 1))))
+                 (ss-set "chess-retry" (-string (+ tries 1)))
                  (set-timeout (lambda () (ps:chain location (reload)))
                               (aref (array 8000 20000 45000) tries)))))
          (progn
-           (ps:chain session-storage (remove-item "chess-retry"))
+           (ss-del "chess-retry")
            ;; the visitor key: 16 random characters, kept in the browser
-           (let ((k (ps:chain local-storage (get-item "chess-visitor"))))
+           (let ((k (ls-get "chess-visitor")))
              (when (or (not k) (not (ps:chain (ps:regex "/^[a-z0-9]{16}$/") (test k))))
                (setf k "")
                (let ((c "abcdefghijklmnopqrstuvwxyz0123456789")
                      (a (ps:new (-uint8-array 16))))
                  (ps:chain crypto (get-random-values a))
                  (dotimes (i 16) (setf k (+ k (aref c (rem (aref a i) 36))))))
-               (ps:chain local-storage (set-item "chess-visitor" k)))
+               (ls-set "chess-visitor" k))
              (when (ps:@ window chess-sync-act-key) (ps:chain window (chess-sync-act-key)))
              (let* ((p (ps:new (-u-r-l-search-params (ps:@ location search))))
-                    (tt (or (ps:chain p (get "table")) (ps:chain local-storage (get-item "chess-table")) "")))
-               (when tt (ps:chain local-storage (set-item "chess-table" tt)))
-               (let ((nm (or (ps:chain local-storage (get-item "chess-name")) "")))
+                    (tt (or (ps:chain p (get "table")) (ls-get "chess-table") "")))
+               (when tt (ls-set "chess-table" tt))
+               (let ((nm (or (ls-get "chess-name") "")))
                  (put (ps:@ ids key) k)
                  (let ((ne (ps:chain document (get-element-by-id (ps:@ ids name)))))
                    (when ne
                      (setf (ps:@ ne value) nm)
                      (ps:chain ne (add-event-listener
                                    "input"
-                                   (lambda () (ps:chain local-storage (set-item "chess-name" (ps:@ ne value))))))))
+                                   (lambda () (ls-set "chess-name" (ps:@ ne value)))))))
                  (when nm (put (ps:@ ids name) nm))
                  (set-timeout (lambda ()
                                 (when tt (put (ps:@ ids table) tt))

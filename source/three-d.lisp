@@ -29,7 +29,7 @@
  (ps:var st (setf (ps:@ window chess3d)
                   (ps:create proxies (array) selected nil markers (array) hover nil drag nil anim false
                              redraws 0 ghost false ghost-kinds 0
-                             last-error "" earlier-error (or (ps:chain session-storage (get-item "chess-3d-error")) ""))))
+                             last-error "" earlier-error (ps:try (or (ps:chain session-storage (get-item "chess-3d-error")) "") (:catch (e) "")))))
  ;; public-15c: the red line shows this page's errors only.  One kept from an earlier page of the
  ;; same tab (sessionStorage) is shown in the diagnostics as that; on the Quest 3 a public-14
  ;; error, kept that way, read as public-15's own
@@ -512,25 +512,42 @@
                      (ps:chain kk groups (map (lambda () 1))
                                (concat (ps:chain kk shaded (map (lambda (g) (or (ps:@ g shade) 1))))))
                      nil))))))
- (defun go (f tt)
+ (defun go-btn (b)
+   (ps:chain document (query-selector-all ".chess-board td[data-dests]")
+             (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
+   (setf (ps:@ st selected) nil (ps:@ st hover) nil)
+   (refresh)
+   (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+     (setf (ps:@ window chess-own-ply)
+           (+ (if tb (parse-int (ps:chain tb (get-attribute "data-ply")) 10) -na-n) 1)))
+   (ps:chain b (click))
+   (set-timeout tick 0)
+   t)
+ (defun find-mv-btn (mv)
    (let ((bs (ps:chain document (query-selector-all ".chess-moves button"))) (b nil))
      (dotimes (i (ps:@ bs length))
-       (when (eql (ps:chain (aref bs i) (get-attribute "data-mv")) (+ f "-" tt))
+       (when (eql (ps:chain (aref bs i) (get-attribute "data-mv")) mv)
          (setf b (aref bs i))
          (break)))
-     (if (not b)
-         false
-         (progn
-           (ps:chain document (query-selector-all ".chess-board td[data-dests]")
-                     (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
-           (setf (ps:@ st selected) nil (ps:@ st hover) nil)
-           (refresh)
-           (let ((tb (ps:chain document (query-selector "table.chess-board"))))
-             (setf (ps:@ window chess-own-ply)
-                   (+ (if tb (parse-int (ps:chain tb (get-attribute "data-ply")) 10) -na-n) 1)))
-           (ps:chain b (click))
-           (set-timeout tick 0)
-           t))))
+     b))
+ (defun go (f tt)
+   (let ((b (find-mv-btn (+ f "-" tt))))
+     (if b
+         (go-btn b)
+         (let ((bq (find-mv-btn (+ f "-" tt "-q"))))
+           (if (not bq)
+               false
+               (if (or (ps:@ st xr) (not (ps:@ window chess-choose-promo)))
+                   (go-btn bq)
+                   (let* ((e (and *pm* (aref *pm* f)))
+                          (col (if e (ps:@ e c) "w")))
+                     (ps:chain window
+                               (chess-choose-promo
+                                f tt col
+                                (lambda (pk)
+                                  (let ((bp (find-mv-btn (+ f "-" tt "-" pk))))
+                                    (when bp (go-btn bp))))))
+                     t)))))))
  (defun select (i) (setf (ps:@ st selected) i) (refresh))
  (defun drag-at (x y)
    (let ((p press))

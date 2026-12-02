@@ -217,8 +217,8 @@
    ;; every state change goes through a wrapper that notifies after the lock is released
    (take! (visitor color) (prog1 (the (take-raw! visitor color)) (the (notify!))))
    (leave! (visitor) (prog1 (the (leave-raw! visitor)) (the (notify!))))
-   (play! (visitor from to)
-     (let ((r (the (play-raw! visitor from to))))
+   (play! (visitor from to &optional promo)
+     (let ((r (the (play-raw! visitor from to promo))))
        (when (eq r :ok) (the (notify!)))
        r))
    (new-game! () (prog1 (the (new-game-raw!)) (the (notify!))))
@@ -285,18 +285,27 @@
    (sweep-raw! ()
      ;; seats are no longer freed by time: only Leave seat or a claim frees one
      (the (tidy!)))
-   (play-raw! (visitor from to)
+   (play-raw! (visitor from to &optional promo)
      ;; the checks, the legal-move lookup and the append under one lock (public-22b): unlocked,
      ;; two moves sent at once (the same seat from two tabs), or a move beside Undo, New game or
      ;; the computer's reply, could each be checked against the old position and appended to
      ;; the new move list -- two moves for one side, and a list the game can no longer replay
      (cs-with-lock
-       (let ((s (the (seat-of visitor))))
+       (let ((s (the (seat-of visitor)))
+             (want-promo (cond ((member promo '(:promo :promo-q :promo-r :promo-b :promo-n)) promo)
+                               ((and (stringp promo) (string-equal promo "r")) :promo-r)
+                               ((and (stringp promo) (string-equal promo "b")) :promo-b)
+                               ((and (stringp promo) (string-equal promo "n")) :promo-n)
+                               (t :promo-q))))
          (cond ((null s) :watcher)
                ((not (the both-seated?)) :waiting)
                ((not (eq (the-object s color) (the turn))) :not-your-turn)
                ((not (eq (the game-status) :playing)) :game-over)
-               (t (let ((mv (find-if (lambda (m) (and (= (first m) from) (= (second m) to)))
+               (t (let ((mv (find-if (lambda (m)
+                                       (and (= (first m) from) (= (second m) to)
+                                            (or (not (member (third m) '(:promo :promo-q :promo-r :promo-b :promo-n)))
+                                                (eq (third m) want-promo)
+                                                (and (eq want-promo :promo-q) (eq (third m) :promo)))))
                                      (the-object (the position-now) legal-moves))))
                     (cond (mv (the (set-slot! :draw-offer nil))
                               (the (set-slot! :undo-offer nil))

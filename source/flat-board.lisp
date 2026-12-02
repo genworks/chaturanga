@@ -81,32 +81,97 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                      (if (ps:chain x (get-attribute "data-p"))
                                          (setf (ps:@ x style background) "#e9967a")
                                          (setf (ps:@ x text-content) dot))))))))
+         ;; inline 4-piece promotion chooser shared by 2D and 3D boards
+         (defun close-promo ()
+           (let ((el (ps:chain document (get-element-by-id "chess-promo-picker"))))
+             (when el (ps:chain el (remove)))))
+         (setf (ps:@ window chess-choose-promo)
+               (lambda (f tt color on-pick)
+                 (close-promo)
+                 (let ((wrap (ps:chain document (create-element "div")))
+                       (box (ps:chain document (create-element "div")))
+                       (ttl (ps:chain document (create-element "div")))
+                       (row (ps:chain document (create-element "div")))
+                       (ccls (if (eql color "b") "b" "w"))
+                       (opts (array (array "q" "Q" "Queen") (array "r" "R" "Rook")
+                                    (array "b" "B" "Bishop") (array "n" "N" "Knight"))))
+                   (setf (ps:@ wrap id) "chess-promo-picker"
+                         (ps:@ wrap class-name) "chess-promo-backdrop"
+                         (ps:@ box class-name) "chess-promo-box"
+                         (ps:@ ttl class-name) "chess-promo-title"
+                         (ps:@ ttl text-content) "Promote pawn to"
+                         (ps:@ row class-name) "chess-promo-row")
+                   (ps:chain box (set-attribute "role" "dialog"))
+                   (ps:chain box (set-attribute "aria-label" "Choose promotion piece"))
+                   (ps:chain opts
+                             (for-each
+                              (lambda (o)
+                                (let ((btn (ps:chain document (create-element "button")))
+                                      (code (aref o 0)) (sym (aref o 1)) (lbl (aref o 2)))
+                                  (setf (ps:@ btn type) "button"
+                                        (ps:@ btn class-name) "chess-promo-btn"
+                                        (ps:@ btn inner-h-t-m-l)
+                                        (+ "<svg class='chess-g " ccls "' viewBox='0 0 100 100' aria-hidden='true'><use href='#hlr-" sym "'/></svg><span>" lbl "</span>"))
+                                  (ps:chain btn (set-attribute "data-promo" code))
+                                  (ps:chain btn (add-event-listener "click"
+                                                                    (lambda (ev)
+                                                                      (ps:chain ev (stop-propagation))
+                                                                      (close-promo)
+                                                                      (on-pick code))))
+                                  (ps:chain row (append-child btn))))))
+                   (let ((can (ps:chain document (create-element "button"))))
+                     (setf (ps:@ can type) "button"
+                           (ps:@ can class-name) "chess-promo-cancel"
+                           (ps:@ can text-content) "Cancel")
+                     (ps:chain can (add-event-listener "click" (lambda () (close-promo))))
+                     (ps:chain box (append-child ttl))
+                     (ps:chain box (append-child row))
+                     (ps:chain box (append-child can)))
+                   (ps:chain wrap (append-child box))
+                   (ps:chain wrap (add-event-listener "click" (lambda (ev) (when (eql (ps:@ ev target) wrap) (close-promo)))))
+                   (ps:chain document body (append-child wrap)))))
+         (ps:chain document (add-event-listener "keydown" (lambda (e) (when (eql (ps:@ e key) "Escape") (close-promo)))))
          ;; a move of our own: the piece goes over at once, and the page's hidden move button
          ;; is pressed; chessOwnPly tells look() not to slide our own move back at us
+         (defun submit-move (f tt b)
+           (let ((a (sq f)) (z (sq tt)))
+             (sweep)
+             (clear)
+             (when (and a z)
+               (let ((g (ps:chain a (query-selector ".chess-g"))))
+                 (when g
+                   (setf (ps:@ g style visibility) ""
+                         (ps:@ z text-content) "")
+                   (ps:chain z (append-child g))
+                   (setf (ps:@ z style color) (ps:@ a style color)
+                         (ps:@ z style text-shadow) (ps:@ a style text-shadow)
+                         (ps:@ a text-content) nb))))
+             (ps:chain document (query-selector-all ".chess-board td[data-dests]")
+                       (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
+             (let ((tb (ps:chain document (query-selector "table.chess-board"))))
+               (setf (ps:@ window chess-own-ply)
+                     (+ (if tb (parse-int (ps:chain tb (get-attribute "data-ply")) 10) -na-n) 1)))
+             (ps:chain b (click))
+             t))
          (defun go-move (f tt)
            (let ((b (ps:chain document
                               (query-selector (+ ".chess-moves button[data-mv='" f "-" tt "']")))))
-             (if (not b)
-                 false
-                 (let ((a (sq f)) (z (sq tt)))
-                   (sweep)
-                   (clear)
-                   (when (and a z)
-                     (let ((g (ps:chain a (query-selector ".chess-g"))))
-                       (when g
-                         (setf (ps:@ g style visibility) ""
-                               (ps:@ z text-content) "")
-                         (ps:chain z (append-child g))
-                         (setf (ps:@ z style color) (ps:@ a style color)
-                               (ps:@ z style text-shadow) (ps:@ a style text-shadow)
-                               (ps:@ a text-content) nb))))
-                   (ps:chain document (query-selector-all ".chess-board td[data-dests]")
-                             (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
-                   (let ((tb (ps:chain document (query-selector "table.chess-board"))))
-                     (setf (ps:@ window chess-own-ply)
-                           (+ (if tb (parse-int (ps:chain tb (get-attribute "data-ply")) 10) -na-n) 1)))
-                   (ps:chain b (click))
-                   t))))
+             (if b
+                 (submit-move f tt b)
+                 (let ((bq (ps:chain document
+                                     (query-selector (+ ".chess-moves button[data-mv='" f "-" tt "-q']")))))
+                   (if (not bq)
+                       false
+                       (let* ((a (sq f))
+                              (col (or (and a (ps:chain a (get-attribute "data-c"))) "w")))
+                         (ps:chain window
+                                   (chess-choose-promo
+                                    f tt col
+                                    (lambda (pk)
+                                      (let ((bp (ps:chain document
+                                                          (query-selector (+ ".chess-moves button[data-mv='" f "-" tt "-" pk "']")))))
+                                        (when bp (submit-move f tt bp))))))
+                         t))))))
          (defun cell (el)
            (if (and el (ps:@ el closest)) (ps:chain el (closest ".chess-board td[data-sq]")) nil))
          (ps:chain

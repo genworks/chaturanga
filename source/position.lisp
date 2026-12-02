@@ -97,6 +97,65 @@
         (sort (copy-list (the-object p castling)) #'string< :key #'symbol-name)
         (the-object p ep)))
 
+(defun cs-utc-date (&optional (ut (get-universal-time)))
+  (multiple-value-bind (s m h d mo y) (decode-universal-time ut 0)
+    (declare (ignore s m h))
+    (format nil "~4,'0d.~2,'0d.~2,'0d" y mo d)))
+
+(defun cs-san (p m np)
+  "Standard algebraic notation of move M made from position P, leading to NP."
+  (let* ((pl (the-object p placement)) (from (first m)) (to (second m)) (kind (third m))
+         (piece (svref pl from)) (k (cs-kind-char piece))
+         (capture (or (svref pl to) (eq kind :ep)))
+         (promo (case kind
+                  ((:promo :promo-q) "=Q")
+                  (:promo-r "=R")
+                  (:promo-b "=B")
+                  (:promo-n "=N")
+                  (t "")))
+         (suffix (cond ((eq (the-object np status) :checkmate) "#")
+                       ((the-object np in-check?) "+")
+                       (t ""))))
+    (cond ((eq kind :castle-k) (format nil "O-O~a" suffix))
+          ((eq kind :castle-q) (format nil "O-O-O~a" suffix))
+          ((char= k #\P)
+           (format nil "~a~a~a~a"
+                   (if capture (format nil "~ax" (code-char (+ 97 (cs-file from)))) "")
+                   (cs-sq-name to) promo suffix))
+          (t (let* ((others (loop for o in (the-object p legal-moves)
+                                  when (and (= (second o) to) (/= (first o) from)
+                                            (eq (svref pl (first o)) piece))
+                                    collect (first o)))
+                    (dis (cond ((null others) "")
+                               ((notany (lambda (o) (= (cs-file o) (cs-file from))) others)
+                                (string (code-char (+ 97 (cs-file from)))))
+                               ((notany (lambda (o) (= (cs-rank o) (cs-rank from))) others)
+                                (format nil "~d" (1+ (cs-rank from))))
+                               (t (cs-sq-name from)))))
+               (format nil "~a~a~a~a~a" k dis (if capture "x" "") (cs-sq-name to) suffix))))))
+
+(defun cs-pgn-text (game-no white black result reason san plies
+                    &key (event "Computer vs computer") (site "?") (date (cs-utc-date)))
+  (let ((words nil))
+    (loop for s in san for i from 0
+          do (when (evenp i) (push (format nil "~d." (1+ (floor i 2))) words))
+             (push s words))
+    (push result words)
+    (let ((lines nil) (line ""))
+      (dolist (w (nreverse words))
+        (cond ((zerop (length line)) (setf line w))
+              ((> (+ (length line) 1 (length w)) 78) (push line lines) (setf line w))
+              (t (setf line (concatenate 'string line " " w)))))
+      (push line lines)
+      (format nil "[Event \"~a\"]~%[Site \"~a\"]~%[Date \"~a\"]~%[Round \"~a\"]~%[White \"~a\"]~%[Black \"~a\"]~%[Result \"~a\"]~%[Termination \"~a\"]~%[PlyCount \"~d\"]~%~%~{~a~^~%~}"
+              event site date game-no white black result reason plies (nreverse lines)))))
+
+(defun cs-material-points (p)
+  (case (cs-kind-char p) (#\Q 9) (#\R 5) (#\B 3) (#\N 3) (#\P 1) (t 0)))
+
+(defun cs-capture-order (p)
+  (case (cs-kind-char p) (#\Q 0) (#\R 1) (#\B 2) (#\N 3) (#\P 4) (t 5)))
+
 ;;; ---------------- the game ----------------
 
 (define-object chess-game ()
@@ -114,6 +173,34 @@
    (repetition-count
     (let ((key (cs-pos-key (the current-position))))
       (count key (the positions) :key #'cs-pos-key :test #'equal)))
-   (move-texts (mapcar #'cs-move-text (the moves))))
+   (move-texts (mapcar #'cs-move-text (the moves)))
+   (san-texts
+    (loop for p in (the positions)
+          for np in (rest (the positions))
+          for m in (the moves)
+          collect (cs-san p m np)))
+   (captured-info
+    (let ((by-white nil) (by-black nil))
+      (loop for p in (the positions)
+            for m in (the moves)
+            do (let* ((pl (the-object p placement))
+                      (cap (cond ((eq (third m) :ep)
+                                  (if (eq (the-object p side) :white) :bp :wp))
+                                 (t (svref pl (second m))))))
+                 (when cap
+                   (if (eq (cs-color cap) :black)
+                       (push cap by-white)
+                       (push cap by-black)))))
+      (let ((pl (the-object (the current-position) placement))
+            (diff 0))
+        (dotimes (i 64)
+          (let ((p (svref pl i)))
+            (when p
+              (if (eq (cs-color p) :white)
+                  (incf diff (cs-material-points p))
+                  (decf diff (cs-material-points p))))))
+        (list :by-white (stable-sort (nreverse by-white) #'< :key #'cs-capture-order)
+              :by-black (stable-sort (nreverse by-black) #'< :key #'cs-capture-order)
+              :diff diff)))))
   :objects
   ((opening-position :type 'chess-position)))

@@ -306,9 +306,11 @@ pole, a sharp wall) or more than MAX-ANGLE degrees off, the face normal itself."
           (dolist (v tri) (setf (svref faces v) (if (svref faces v) (bp+ (svref faces v) fn) fn))))))
     (let ((out (make-array n)))
       (dotimes (i n out)
-        (let* ((f (bp-unit (or (svref faces i) *bp-z*)))
+        (let* ((fv (svref faces i))
+               (flen (if fv (sqrt (+ (expt (get-x fv) 2) (expt (get-y fv) 2) (expt (get-z fv) 2))) 0d0))
+               (f (if (> flen 1d-12) (bp* (/ flen) fv) *bp-z*))
                (s (and normals (svref normals i)))
-               (len (if s (sqrt (+ (expt (get-x s) 2) (expt (get-y s) 2) (expt (get-z s) 2))) 0)))
+               (len (if s (sqrt (+ (expt (get-x s) 2) (expt (get-y s) 2) (expt (get-z s) 2))) 0d0)))
           (setf (svref out i)
                 (if (< len 1d-6)
                     f
@@ -619,12 +621,6 @@ along LATERAL and B across it; closed on top, and below when BOTTOM?."
                    (list (list x y z0 a b k 2) (list x y z1 a b k 2) (list x y z1 0 0 k)))
            :lateral lateral :dir *bp-z*))
 
-(defun bp-bar (x0 x1 y z a b &key (k 1.3))
-  "Sections of a horizontal rounded bar along X from X0 to X1 at (Y Z), half-sizes A
-along Y and B along Z, closed at both ends."
-  (bp-tube (list (list x0 y z 0 0 k) (list x0 y z a b k 2) (list x1 y z a b k 2) (list x1 y z 0 0 k))
-           :lateral *bp-y* :dir *bp-x*))
-
 ;;; ------------------------------------------------------------ the pieces
 
 (define-object staunton-rook (bp-piece)
@@ -679,66 +675,6 @@ along Y and B along Z, closed at both ends."
   (flet ((p (x y z a b) (list (* side x scale) (+ dy (* scale y)) (+ dz (* scale z)) (* scale a) (* scale b))))
     (bp-tube (list (p 32 -36 826 0 0) (p 32 -36 828 16 28) (p 35 -32 880 14 18) (p 37 -28 922 7 8) (p 38 -26 940 0 0))
              :lateral *bp-y*)))
-
-;;; ------------------------------------------------------------ the bishop's mitre
-
-;;; Batten has no booleans, so the slit is lofted, not cut: the mitre is a loft of
-;;; sections that are slices of its ovoid by planes tilting from level (at the neck
-;;; and the tip) to the cut's slope (at the slit).  The slices at the slit are notched
-;;; from the front to the axis, with doubled sections for crisp walls.
-
-(defparameter *bp-mitre-outline*
-  '((70 645) (84 660) (98 685) (108 720) (112 760) (110 800) (102 840) (88 875)
-    (68 905) (44 928) (24 942) (0 950))
-  "The mitre's silhouette, (r z) ascending in z, linear between points.")
-
-(defun bp-outline-radius (outline z)
-  "The radius of OUTLINE at height Z, 0 outside it."
-  (loop for (a b) on outline while b
-        when (<= (second a) z (second b))
-          do (return (let ((u (/ (- z (second a)) (max 1d-9 (- (second b) (second a))))))
-                       (+ (first a) (* u (- (first b) (first a))))))
-        finally (return 0d0)))
-
-(defun bp-tilted-section (outline zc alpha &key (notch 0))
-  "The section of the solid of revolution OUTLINE by the plane through (0 0 ZC) rising
-ALPHA radians toward +x, fitted as an ellipse; NOTCH mm cut from its +y side."
-  (let* ((ca (cos alpha)) (sa (sin alpha))
-         (lat *bp-y*) (b-axis (bp-v ca 0 sa)))
-    (flet ((edge (sign)
-             ;; bisection on t for |t| cos(alpha) = R(zc + t sin(alpha)), t of SIGN
-             (let ((lo 0d0) (hi (* sign 400d0)))
-               (dotimes (i 50 (* 0.5 (+ lo hi)))
-                 (let ((m (* 0.5 (+ lo hi))))
-                   (if (< (* (abs m) ca) (bp-outline-radius outline (+ zc (* m sa))))
-                       (setq lo m) (setq hi m)))))))
-      (let* ((t+ (edge 1)) (t- (edge -1))
-             (tm (* 0.5 (+ t+ t-))) (b (* 0.5 (- t+ t-)))
-             (r (bp-outline-radius outline (+ zc (* tm sa))))
-             (a (sqrt (max 0d0 (- (* r r) (expt (* tm ca) 2)))))
-             (c (bp+ (bp-v 0 0 zc) (bp* tm b-axis))))
-        (bp-section (bp- c (bp* (* 0.5 notch) lat)) lat b-axis (max 0d0 (- a (* 0.5 notch))) b)))))
-
-(defun bp-mitre (&key (outline *bp-mitre-outline*) (cut-z 800) (slope (/ pi 5.5)) (width 22) (depth 1.0))
-  "Sections of the mitre with its slit: CUT-Z the slit's center, SLOPE its tilt, WIDTH
-its width in z, DEPTH the notch as a fraction of the half-width (1 reaches the axis)."
-  (let* ((h (* 0.5 width))
-         (rows `((640 0 nil :point) (648 0) (690 0.25) (742 0.7) (,(- cut-z h 14) 1)
-                 (,(- cut-z h) 1) (,(- cut-z h) 1) (,(- cut-z h) 1)
-                 (,(- cut-z h) 1 :notch) (,(- cut-z h) 1 :notch) (,(- cut-z h) 1 :notch)
-                 (,(+ cut-z h) 1 :notch) (,(+ cut-z h) 1 :notch) (,(+ cut-z h) 1 :notch)
-                 (,(+ cut-z h) 1) (,(+ cut-z h) 1) (,(+ cut-z h) 1)
-                 (,(+ cut-z h 16) 1) (870 0.6) (905 0.25) (930 0) (943 0) (950 0 nil :point))))
-    (mapcar (lambda (row)
-              (destructuring-bind (z f &optional notch point) row
-                (if point
-                    (bp-section (bp-v 0 0 z) *bp-y* *bp-x* 0 0)
-                    (let ((full (bp-tilted-section outline z (* f slope))))
-                      (if notch
-                          (let ((a (3d-distance (car (first full)) (car (fifth full)))))
-                            (bp-tilted-section outline z (* f slope) :notch (* depth 0.5 a)))
-                          full)))))
-            rows)))
 
 ;;; ------------------------------------------------------------ more pieces
 

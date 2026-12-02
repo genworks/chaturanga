@@ -57,7 +57,6 @@
    (games-seen "" :settable)
    (games-message "" :settable)
    (watch-3d-blocked nil :settable)
-   (perft-text "" :settable)
    (exp-live-seen nil :settable)   ; what this page last saw of the experiment (live board, status)
    (exp-log-seen nil :settable)    ; ... and of its log
    (exp-message "" :settable)
@@ -123,7 +122,6 @@
    (body
     (with-lhtml-string ()
       (:div :class "chess-wrap" :style "max-width:64rem;margin:0 auto;padding:8px 4px" :data-init (the datastar-stream-attribute)
-        (cs-exp-watch! self)
         (:style (str *cs-landing-css*))
         ;; the landing: hidden by the page's script while this visitor holds a seat
         (:div :id "chess-hero"
@@ -173,7 +171,8 @@
                   :alt "The 3D board seen from White's side, life size, on a lawn in a park under a summer sky")
             (:figcaption
               (:strong "The 3D board.")
-              " Life size in a Meta Quest headset: stand at the board and walk around it, or play it at table-top size. Drag the pieces with a mouse or a headset's controller, under one of eight skies."
+              (fmt " Life size in a Meta Quest headset: stand at the board and walk around it, or play it at table-top size. Drag the pieces with a mouse or a headset's controller, under ~d skies or in passthrough."
+                   (count-if-not (lambda (s) (eq (fourth s) :ar)) *cs-skies*))
               (:p :style "margin-top:10px"
                   (:button :type "button" :style *cs-btn* :onclick "window.chessShow3d()"
                            "Show the 3D board"))))
@@ -243,14 +242,16 @@
                                 (str (second s))))))
               (:div :class "chess-label" "Sky")
               (:div :class "chess-tiles"
-                (let ((i 0))
+                (let ((i 0)
+                      (n-skies (max 1 (count-if-not (lambda (s) (eq (fourth s) :ar)) *cs-skies*))))
                   (dolist (s *cs-skies*)
                     (htm (:button :type "button" :data-pick-for "#chess-sky-field select" :data-pick-value (first s)
                                   :aria-label (second s) :title (second s)
                                   :style (if (eq (fourth s) :ar)
                                              "background:#4b5563"
-                                             (format nil "background-image:url(~a);background-position:-~dpx 0"
-                                                     (cs-amp (cs-sky-url *cs-sky-thumbs*)) (* 96 i)))
+                                             (format nil "background-image:url(~a);background-size:~d00% 100%;background-position:~,4f% 0"
+                                                     (cs-amp (cs-sky-url *cs-sky-thumbs*)) n-skies
+                                                     (if (> n-skies 1) (* 100.0 (/ i (1- n-skies))) 0.0)))
                                   (:span (str (second s)))))
                     (unless (eq (fourth s) :ar) (incf i)))))
               ;; public-28b: shown by the 3D script while a passthrough choice waits for the next session
@@ -272,6 +273,7 @@
                 (:div :style "max-width:420px;margin-top:8px" (str (the light-form)))
                 (:pre :id "chess-3d-diag-out" :style "white-space:pre-wrap;font-size:13px;color:#374151;margin-top:8px"))
         (:details :style *cs-details-style*
+          :ontoggle (concatenate 'string "if(this.open){" (the (gdl-ajax-call :function-key :watch-experiment :quiet? t)) "}")
           (:summary :style "cursor:pointer;font-weight:bold" "Experiment: computer against computer")
           (:div :style "padding-top:10px"
             (:p :style "color:#555;font-size:14px;margin-bottom:8px"
@@ -379,8 +381,9 @@
                               "the board stands on your real floor. The thumbstick slides it; hold the grip and turn your hand to turn it; A or X puts it back.")
                              ((the table-top?)
                               "the board stands on a table 65 cm in front of you; move it by its handle.")
-                             (t (format nil "you stand ~a behind White's side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat."
-                                        (if (the room-size?) "85 cm" "1 m")))))))
+                             (t (format nil "you stand ~a behind ~a side. Walk with the thumbstick; to teleport, hold the grip, aim at the ground and let go; A or X takes you back to your seat."
+                                        (if (the room-size?) "85 cm" "1 m")
+                                        (if (the scene-black?) "Black's" "White's")))))))
       ;; passthrough (public-20): what it is, and the board's controls there
       (when (the passthrough?)
         (htm (:p :id "chess-ar-note" :class "text-sm" :style "color:#1e40af;margin-top:4px"
@@ -430,10 +433,17 @@
       (with-lhtml-string ()
         (:div :class "chess-moves" :style "display:none"
           (dolist (m my-moves)
-            (htm (:button :type "button" :data-mv (format nil "~d-~d" (first m) (second m))
-                          :onclick (the (gdl-ajax-call :function-key :play-move
-                                                       :arguments (list (first m) (second m))
-                                                       :form-controls (list (the act-key-control))))))))
+            (let ((pk (case (third m)
+                        ((:promo :promo-q) "q") (:promo-r "r") (:promo-b "b") (:promo-n "n"))))
+              (if pk
+                  (htm (:button :type "button" :data-mv (format nil "~d-~d-~a" (first m) (second m) pk)
+                                :onclick (the (gdl-ajax-call :function-key :play-move
+                                                             :arguments (list (first m) (second m) pk)
+                                                             :form-controls (list (the act-key-control))))))
+                  (htm (:button :type "button" :data-mv (format nil "~d-~d" (first m) (second m))
+                                :onclick (the (gdl-ajax-call :function-key :play-move
+                                                             :arguments (list (first m) (second m))
+                                                             :form-controls (list (the act-key-control))))))))))
         (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
                 :data-watcher (if (the (my-color)) "" "1")
                 :data-table (cs-esc (or (the my-table-name) ""))
@@ -450,7 +460,7 @@
               (dolist (f files)
                 (let* ((i (+ (* r 8) f))
                        (p (svref pl i))
-                       (dests (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves))
+                       (dests (remove-duplicates (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves)))
                        ;; public-28: the last move's two squares under an amber tint
                        (base (let ((sq (if (oddp (+ f r)) "#f0d9b5" "#b58863")))
                                (if (and last-mv (or (eql i (first last-mv)) (eql i (second last-mv))))
@@ -530,7 +540,30 @@
    (moves-html
     (if (not (the shared))
         ""
-        (let ((texts (the-object (the shared) game move-texts)))
+        (let* ((tbl (the shared))
+               (texts (the-object tbl game san-texts))
+               (seats (list-elements (the-object tbl seats)))
+               (w-lbl (or (cs-seat-label (first seats)) "White"))
+               (b-lbl (or (cs-seat-label (second seats)) "Black"))
+               (st (the-object tbl game-status))
+               (turn (the-object tbl turn))
+               (rb (the-object tbl resigned-by))
+               (res (case st
+                      (:checkmate (if (eq turn :white) "0-1" "1-0"))
+                      (:resigned (if (eq rb :white) "0-1" "1-0"))
+                      ((:stalemate :draw-material :draw-repetition :draw-50-move :draw-agreed) "1/2-1/2")
+                      (t "*")))
+               (reason (case st
+                         (:checkmate "checkmate")
+                         (:stalemate "stalemate")
+                         (:draw-material "insufficient material")
+                         (:draw-repetition "threefold repetition")
+                         (:draw-50-move "50-move rule")
+                         (:draw-agreed "agreement")
+                         (:resigned "resignation")
+                         (t "unterminated")))
+               (pgn (cs-pgn-text 1 w-lbl b-lbl res reason texts (length texts)
+                                 :event "Chaturanga" :site (or (the my-table-name) "?"))))
           (the seen)
           (with-lhtml-string ()
             (if (null texts)
@@ -539,13 +572,33 @@
                        (loop for tail on texts by #'cddr
                              for n from 1
                              do (htm (:tr (:td :class "chess-mn" (fmt "~d." n))
-                                          (:td (str (first tail)))
-                                          (:td (str (or (second tail) "")))))))))))))
+                                          (:td (str (cs-esc (first tail))))
+                                          (:td (str (cs-esc (or (second tail) ""))))))))
+                     (:details :class "chess-pgn-box"
+                       (:summary "PGN")
+                       (:textarea :id "chess-pgn-text" :readonly "readonly" :rows "6" (str (cs-esc pgn)))
+                       (:div :class "chess-row"
+                         (:button :type "button" :onclick "window.chessCopyPgn&&window.chessCopyPgn(this)"
+                                  "Copy PGN")))))))))
    (info-html
     (let* ((tbl (the shared))
            (me (the visitor-id)))
       (the seen)
       (with-lhtml-string ()
+        (let* ((cap (the-object tbl game captured-info))
+               (by-w (getf cap :by-white))
+               (by-b (getf cap :by-black))
+               (diff (getf cap :diff)))
+          (when (or by-w by-b (not (zerop diff)))
+            (htm (:div :class "chess-captured" :aria-label "Captured pieces"
+                   (:span :class "chess-cap-side"
+                          (:span :class "chess-cap-lbl" "White:")
+                          (dolist (p by-w) (htm (str (cs-piece-svg p))))
+                          (when (plusp diff) (htm (:span :class "chess-mat-diff" (fmt "+~d" diff)))))
+                   (:span :class "chess-cap-side"
+                          (:span :class "chess-cap-lbl" "Black:")
+                          (dolist (p by-b) (htm (str (cs-piece-svg p))))
+                          (when (minusp diff) (htm (:span :class "chess-mat-diff" (fmt "+~d" (- diff))))))))))
         (:p :style "color:#666" (str (format nil "Table: ~a" (cs-esc (the my-table-name)))))
         (dolist (s (list-elements (the-object tbl seats)))
           (let ((h (the-object s holder)))
@@ -621,6 +674,16 @@
                             "New game")
                    (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :undo-move :form-controls (list (the act-key-control)))) "Undo")
+                   (when (and (the-object tbl both-seated?) (eq (the-object tbl game-status) :playing))
+                     (htm (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#b91c1c")
+                                   :onclick (concatenate 'string
+                                                         "if(window.chessArm&&!window.chessArm(this,'Resign? Tap again'))return false;"
+                                                         (the (gdl-ajax-call :function-key :resign-game :form-controls (list (the act-key-control)))))
+                                   "Resign")
+                          (when (and (the-object tbl (two-humans?)) (null (the-object tbl draw-offer)))
+                            (htm (:button :type "button" :style *cs-btn*
+                                          :onclick (the (gdl-ajax-call :function-key :offer-draw :form-controls (list (the act-key-control))))
+                                          "Offer draw")))))
                    (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :leave-seat :form-controls (list (the act-key-control))))
                             "Leave seat")))
@@ -946,7 +1009,12 @@
             (log-snap (and e (list e (the-object e state) (length (the-object e records))))))
        (unless (equal live-snap (the exp-live-seen)) (the (set-slot! :exp-live-seen live-snap)))
        (unless (equal log-snap (the exp-log-seen)) (the (set-slot! :exp-log-seen log-snap)))))
+   (watch-experiment ()
+     (cs-exp-watch! self)
+     (the (sync-exp!))
+     nil)
    (run-experiment ()
+     (cs-exp-watch! self)
      (let* ((v (the exp-n-control value))
             (n (max 1 (min 4 (if (numberp v) (round v) 4))))
             (r (cs-start-experiment (cs-strength (the exp-a-control value))
@@ -961,6 +1029,7 @@
        (the (sync-exp!))
        nil))
    (stop-experiment ()
+     (cs-exp-watch! self)
      (let ((e (cs-current-experiment)))
        (when (and e (eq (the-object e state) :running))
          (the-object e (set-slot! :stop? t))))
@@ -1028,29 +1097,28 @@
        (the (sync!)))
      nil)
    (poll ()
-     ;; heartbeat: count it, get back onto the watcher lists, refresh both copies
+     ;; heartbeat: count it, refresh active table and (only when subscribed) experiment
      (the (set-slot! :beat (1+ (the beat))))
-     (when (the shared) (the-object (the shared) (watch! self)))
      (when (the show-games) (the (refresh-games!)))
-     (cs-exp-watch! self)
-     (the (sync-exp!))
-     (when (the shared) (the (sync!)) (the (heal-board!)))
-     (ignore-errors (sheet-changed! self))
-     (when (and (the (register-name!)) (the shared))
-       (the-object (the shared) (notify!)))
-     (the (sync-exp!))
+     (when (cs-with-lock (member self *cs-exp-watchers*))
+       (the (sync-exp!)))
      (when (the shared)
+       (the-object (the shared) (watch! self))
        (the-object (the shared) (touch! (the visitor-id)))
        (the-object (the shared) (sweep!))
        (the-object (the shared) (maybe-think!))
-       (the (sync!)))
+       (the (sync!))
+       (the (heal-board!)))
+     (ignore-errors (sheet-changed! self))
+     (when (and (the (register-name!)) (the shared))
+       (the-object (the shared) (notify!)))
      nil)
-   (play-move (from to)
+   (play-move (from to &optional promo)
      ;; a move chosen on the page (click-click or drag); the table checks legality and turn
      (let ((from (cs-int from)) (to (cs-int to)))
        (when (and (the shared) (the (act-ok?)) (the (my-color)) from to (<= 0 from 63) (<= 0 to 63))
          (the (sync!))
-         (let ((r (the-object (the shared) (play! (the visitor-id) from to))))
+         (let ((r (the-object (the shared) (play! (the visitor-id) from to promo))))
            (the (set-slot! :notice (if (eq r :ok) "" "Move refused.")))
            (the (set-slot! :selected nil)))
          (the (sync!))))

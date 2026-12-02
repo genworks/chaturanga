@@ -36,7 +36,7 @@
 
 ;;; Chess as a tree of Gendl objects.  Squares are 0..63, a1 = 0, h1 = 7, a8 = 56.
 ;;; A piece on the board is a keyword: :wp :wn :wb :wr :wq :wk :bp ... ; empty is nil.
-;;; A move is (from to kind), kind one of :normal :promo :ep :castle-k :castle-q.
+;;; A move is (from to kind), kind one of :normal :promo-q :promo-r :promo-b :promo-n :ep :castle-k :castle-q.
 
 (defun cs-file (i) (mod i 8))
 (defun cs-rank (i) (floor i 8))
@@ -69,7 +69,13 @@
   (destructuring-bind (from to kind) move
     (let* ((v (copy-seq placement)) (p (svref v from)) (w (eq (cs-color p) :white)))
       (setf (svref v from) nil)
-      (setf (svref v to) (if (eq kind :promo) (if w :wq :bq) p))
+      (setf (svref v to)
+            (case kind
+              ((:promo :promo-q) (if w :wq :bq))
+              (:promo-r (if w :wr :br))
+              (:promo-b (if w :wb :bb))
+              (:promo-n (if w :wn :bn))
+              (t p)))
       (case kind
         (:ep (setf (svref v (+ (* 8 (cs-rank from)) (cs-file to))) nil))
         (:castle-k (setf (svref v (+ from 1)) (svref v (+ from 3)) (svref v (+ from 3)) nil))
@@ -264,14 +270,20 @@
            (one (+ (* r1 8) (the pfile)))
            (out nil))
       (when (null (svref pl one))
-        (push (list from one (if (= r1 promo-rank) :promo :normal)) out)
+        (if (= r1 promo-rank)
+            (dolist (pk '(:promo-q :promo-r :promo-b :promo-n))
+              (push (list from one pk) out))
+            (push (list from one :normal) out))
         (let ((two (+ (* (+ r1 (the dir)) 8) (the pfile))))
           (when (and (= (the prank) start-rank) (null (svref pl two)))
             (push (list from two :normal) out))))
       (dolist (dst (the attack-squares))
         (let ((tp (svref pl dst)))
           (cond ((and tp (eq (cs-color tp) (the foe)))
-                 (push (list from dst (if (= r1 promo-rank) :promo :normal)) out))
+                 (if (= r1 promo-rank)
+                     (dolist (pk '(:promo-q :promo-r :promo-b :promo-n))
+                       (push (list from dst pk) out))
+                     (push (list from dst :normal) out)))
                 ((and (null tp) ep (= dst ep))
                  (push (list from dst :ep) out)))))
       (nreverse out)))))
