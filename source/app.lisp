@@ -8,11 +8,11 @@
   :input-slots
   ((title "Chess")
    ;; the skies, the landing's picture of the 3D board, the sky tiles' sprite, the board's
-   ;; textures, the pieces' meshes and (public-24) their texture atlases, shown to the browser
-   ;; by the lab's files door (at most 24 files and 10 MB a deployment: 23 files, 8,041,938
-   ;; bytes, sky-atlas-24)
+   ;; textures, the pieces' meshes, (public-24) their texture atlases and the pieces as print
+   ;; solids, shown to the browser by the lab's files door (at most 24 files and 10 MB a
+   ;; deployment: 24 files, 8,893,564 bytes, sky-atlas-25; the door has room for no more files)
    (public-files (append (cs-sky-files) (list "chess-3d.jpg" *cs-sky-thumbs*) *cs-board-files* (mapcar #'cdr *cs-piece-files*)
-                         *cs-piece-tex-files*))
+                         *cs-piece-tex-files* (list *cs-print-file*)))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -270,12 +270,13 @@
                 (:select :id "chess-stl-kind" :aria-label "Piece to export as STL"
                          :style "min-height:44px;padding:0 10px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font:inherit"
                   (:option :value "K" "King (100 mm)")
-                  (:option :value "Q" "Queen (90 mm)")
+                  (:option :value "Q" "Queen (89 mm)")
                   (:option :value "R" "Rook (64 mm)")
                   (:option :value "B" "Bishop (80 mm)")
-                  (:option :value "N" "Knight (72 mm)")
-                  (:option :value "P" "Pawn (48 mm)"))
-                (:button :type "button" :id "chess-stl-btn"
+                  (:option :value "N" "Knight (75 mm)")
+                  (:option :value "P" "Pawn (51 mm)"))
+                ;; the closed solids (cs-write-print-files), from which the script writes the STL
+                (:button :type "button" :id "chess-stl-btn" :data-print (cs-amp (cs-sky-url *cs-print-file*))
                          :onclick "window.chessDownloadStl&&window.chessDownloadStl(document.getElementById('chess-stl-kind').value,this)"
                          "Download piece STL"))
               ;; public-22: how often this server re-synced a stale board (heal-board!)
