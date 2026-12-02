@@ -9,13 +9,21 @@
 ;;;   (load "/projects/gw/chaturanga/load.lisp")
 ;;;
 ;;; in a Gendl room that has the prompt-lab system loaded (the app is a
-;;; prompt-lab:web-app).  Load again after every edit; cl-lite recompiles what changed.
+;;; prompt-lab:web-app), with a sky-textures checkout beside this one (the skies' sets
+;;; and files; SKY_TEXTURES_DIR names another place).  Load again after every edit; cl-lite recompiles what changed.
 ;;; The single file the Prompt Lab deploys is built from the same files by
 ;;; build/handover.lisp.
 
 (in-package :gdl-user)
 
-(let ((here (directory-namestring (or *load-truename* "/projects/gw/chaturanga/"))))
+;; The sky-textures library first (a checkout beside this one; SKY_TEXTURES_DIR names another),
+;; with its skies/ directory set, since cl-lite does not register it with ASDF.
+(let* ((here (directory-namestring (or *load-truename* "/projects/gw/chaturanga/")))
+       (skies (truename (uiop:ensure-directory-pathname
+                         (or (uiop:getenv "SKY_TEXTURES_DIR")
+                             (merge-pathnames "../sky-textures/" (uiop:ensure-directory-pathname here)))))))
+  (gdl:cl-lite skies)
+  (setf (symbol-value (find-symbol "*SKY-DIRECTORY*" :sky-textures)) (merge-pathnames "skies/" skies))
   (gdl:cl-lite here))
 
 (gwl:publish-gwl-app "/chaturanga" (intern "APP" :chaturanga))
@@ -36,3 +44,5 @@
       (dolist (k stale) (remhash k exact)))))
 (net.aserve:publish-directory :prefix "/chaturanga-files/"
                               :destination "/projects/tmp-shots/chess-lab/sky-atlas-25/")
+;; the skies and their thumbnails from the sky-textures library, as exact entries ahead of the folder
+(uiop:symbol-call :sky-textures :publish-skies "/chaturanga-files/")

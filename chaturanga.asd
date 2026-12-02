@@ -5,8 +5,9 @@
 (asdf:defsystem #:chaturanga :description
  "The Gendl™ Chaturanga, chess in Gendl: two people in two browsers or one against the computer, on a flat board, a 3D park board, or in a headset."
  :author "Genworks International" :license "AGPL-3.0-or-later"
- :serial t :version "20261201" :depends-on (:prompt-lab)
- :around-compile "gendl-asdf:around-compile" :components
+ :serial t :version "20261201" :depends-on
+ (:prompt-lab :sky-textures) :around-compile
+ "gendl-asdf:around-compile" :components
  ((:file "source/package") (:file "source/rules")
   (:file "source/engine") (:file "source/position")
   (:file "source/table") (:file "source/experiment")

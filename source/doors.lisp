@@ -5,36 +5,18 @@
 (in-package :chaturanga)
 
 (defparameter *cs-skies*
-  '(("park-midday" "Park, midday" "0.585 0.67 0.36")
-    ("park-golden-hour" "Park, golden hour" "0.384 0.393 0.213")
-    ("park-overcast" "Park, overcast" "0.459 0.615 0.292")
-    ("mountains" "Mountain meadow" "0.401 0.499 0.27")
-    ("ocean" "Headland over the sea" "0.523 0.548 0.364")
-    ("lake-garden-morning" "Lake garden, morning" "0.352 0.45 0.286")
-    ("charbagh-garden" "Charbagh garden" "0.458 0.531 0.362")
-    ("canal-city" "Canal quay" "0.372 0.421 0.474")
-    ;; public-19: space, a ship's bridge, Mars
-    ("deep-space" "Deep space" "0.2 0.2 0.22" :space)
-    ("orbit" "High orbit" "0.2 0.2 0.22" :space)
-    ("starship-bridge" "Starship bridge" "0.159 0.136 0.155" :indoor
-     "Sky based on artwork made with Grok (xAI).")
-    ("mars-dust-sky" "Mars, dusty sky" "0.45 0.365 0.303" nil
-     "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332).")
-    ("mars-violet-sky" "Mars, violet sky" "0.609 0.368 0.347" nil
-     "Sky based on a NASA/JPL-Caltech/MSSS image (Curiosity, PIA20332).")
-    ;; public-20: no sky at all -- the headset's passthrough shows the real room
-    ("room" "Your room: passthrough (best on Quest 3)" "0 0 0" :ar))
-  "The skies of the 3D board: the set's name, its label in the menu, the ground's
-diffuseColor measured from the set's own ground (two raised after the in-page look, where
-the page's lights made the plane read darker than the photo ground), then optionally its
-kind and its credit line.  Kind :space has no ground: at life size the lawn goes and the
+  (append (copy-tree *sky-sets*)
+          ;; public-20: no sky at all -- the headset's passthrough shows the real room
+          (list (list "room" "Your room: passthrough (best on Quest 3)" "0 0 0" :ar)))
+  "The skies of the 3D board: the sky-textures library's sets (*sky-sets*: the set's name, its
+label in the menu, the ground's diffuseColor, then optionally its kind and its credit line),
+then the passthrough choice.  Kind :space has no ground: at life size the lawn goes and the
 board stands on a round stone platform; :indoor gives a round floor of the room's color that
 fades into the sky's own; :ar (public-20) has no file and no ground: the headset session is
-asked as immersive-ar, and the passthrough shows the real room around the board.  A
-credit line shows under the 3D board while a set made from someone else's image is chosen.
-Each set is one file, <set>-sky.jpg: its six 1024 px faces in a 3 x 2 grid (front back
-left, then right top bottom), which the page's script cuts apart.  Made by us with an
-open-weights model (FLUX.2 klein 4B, Apache-2.0); the seeded ones are credited.")
+asked as immersive-ar, and the passthrough shows the real room around the board.  A credit
+line shows under the 3D board while a set made from someone else's image is chosen.  Each
+set is one file, <set>-sky.jpg: its six 1024 px faces in a 3 x 2 grid, which the page's
+script cuts apart.")
 
 (defparameter *cs-board-files* '("board-light.jpg" "board-dark.jpg" "board-border.jpg" "table-baize.jpg")
   "The 3D board's textures (public-16, from tmp-shots/chess-textures, tileable, 1024 px): maple

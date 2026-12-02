@@ -161,9 +161,10 @@ polls every 10), not the computer, and the tables they sit at."
   "<svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 5 6 9H2v6h4l5 4z\" fill=\"currentColor\"/><path d=\"m16 9 6 6\"/><path d=\"m22 9-6 6\"/></svg>"
   "The speaker button's icon with the sound off.")
 
-(defparameter *cs-sky-thumbs* "sky-thumbs.jpg"
-  "One strip of the skies' thumbnails (public-21), 160 x 100 px each in *cs-skies* order (the
-passthrough choice has none), for the menu's sky tiles; shown at 96 x 60.")
+(defparameter *cs-sky-thumbs* *sky-thumbs-file-name*
+  "One strip of the skies' thumbnails (public-21; the sky-textures library's), 160 x 100 px
+each in *cs-skies* order (the passthrough choice has none), for the menu's sky tiles; shown at
+96 x 60.")
 
 (defparameter *cs-menu-icon*
   "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><g fill=\"currentColor\"><rect x=\"3\" y=\"5\" width=\"4.5\" height=\"3\"/><rect x=\"12\" y=\"5\" width=\"4.5\" height=\"3\"/><rect x=\"7.5\" y=\"10.5\" width=\"4.5\" height=\"3\"/><rect x=\"16.5\" y=\"10.5\" width=\"4.5\" height=\"3\"/><rect x=\"3\" y=\"16\" width=\"4.5\" height=\"3\"/><rect x=\"12\" y=\"16\" width=\"4.5\" height=\"3\"/></g><g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"3\"/><rect x=\"3\" y=\"10.5\" width=\"18\" height=\"3\"/><rect x=\"3\" y=\"16\" width=\"18\" height=\"3\"/></g></svg>"

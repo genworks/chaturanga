@@ -31,7 +31,8 @@ it by hand: change the `.sexp` files and generate it again.
 ## Loading it
 
 In a Gendl image with the Prompt Lab loaded (`prompt-lab` from the
-genworks/demos repository; the app object is a `prompt-lab:web-app`):
+genworks/demos repository; the app object is a `prompt-lab:web-app`),
+with a checkout of genworks/sky-textures (the skies) beside this one:
 
 ```lisp
 (load "<this directory>/load.lisp")   ; compiles and loads source/, publishes /chaturanga
@@ -45,7 +46,9 @@ or through ASDF, with this directory on the source registry:
 The Prompt Lab deploys one model file with no package forms.
 `build/handover.lisp` makes it from `source/`: the files in order,
 `package.lisp` left out, each from the line after its `in-package`
-form, with one comment line naming the commit first.  It is a build
+form, with one comment line naming the commit first.  The libraries'
+files the app needs come ahead of them (today sky-textures'
+`sets.lisp`), each the same way.  It is a build
 product, never committed:
 
 ```lisp
@@ -58,8 +61,8 @@ product, never committed:
 ## The pieces' files
 
 The page loads the skies, the board and piece textures and the
-pieces' meshes from the deployment's files.  They are kept outside
-this repository; `piece-files.lisp` writes the meshes from
+pieces' meshes from the deployment's files.  The skies come from
+genworks/sky-textures; the rest are kept outside this repository; `piece-files.lisp` writes the meshes from
 `solids.lisp`, and `hlr-pieces.lisp` draws the flat board's pieces
 from them.
 
