@@ -240,6 +240,11 @@
                 (dolist (s '(("park" "Park") ("room" "Room") ("table" "Table-top")))
                   (htm (:button :type "button" :data-pick-for "#chess-size-field select" :data-pick-value (first s)
                                 (str (second s))))))
+              (:div :class "chess-label" "Headset refresh rate")
+              (:div :class "chess-row" :id "chess-xr-hz-row"
+                (dolist (r '(("auto" "Auto") ("72" "72 Hz") ("90" "90 Hz") ("120" "120 Hz")))
+                  (htm (:button :type "button" :data-xr-hz (first r)
+                                (str (second r))))))
               (:div :class "chess-label" "Sky")
               (:div :class "chess-tiles"
                 (let ((i 0)
