@@ -349,6 +349,27 @@
         (check (format nil "cad-~(~a~)-~(~a~)" cls detail)
                (and (zerop bad-n) (zerop bad-t) (zerop bad-i)))))))
 
+(defun test-xr-and-audio ()
+  (let ((js3d chaturanga::*cs-3d-js*)
+        (jcue chaturanga::*cs-cue-js*)
+        (jmenu chaturanga::*cs-menu-js*))
+    (check "ps-3d-update-target-frame-rate" (not (null (search "updateTargetFrameRate" js3d))))
+    (check "ps-3d-supported-frame-rates" (not (null (search "supportedFrameRates" js3d))))
+    (check "ps-3d-hand-tracking" (not (null (search "hand-tracking" js3d))))
+    (check "ps-3d-get-joint-pose" (not (null (search "getJointPose" js3d))))
+    (check "ps-3d-hand-moves" (not (null (search "handMoves" js3d))))
+    (check "ps-3d-diag-refresh-hands"
+           (and (not (null (search "refresh rate:" js3d)))
+                (not (null (search "hands:" js3d)))))
+    (check "ps-cue-create-panner" (not (null (search "createPanner" jcue))))
+    (check "ps-cue-hrtf" (not (null (search "HRTF" jcue))))
+    (check "ps-cue-update-listener" (not (null (search "updateListener" jcue))))
+    (check "ps-cue-play-at" (not (null (search "playAt" jcue))))
+    (check "ps-cue-sounds-played" (not (null (search "soundsPlayed" jcue))))
+    (check "ps-menu-xr-hz"
+           (and (not (null (search "data-xr-hz" jmenu)))
+                (not (null (search "chess-xr-hz" jmenu)))))))
+
 (defun test-clocks ()
   ;; Preset parsing
   (check "tc-parse-none" (null (chaturanga::cs-parse-time-control "none")))
@@ -597,6 +618,7 @@
     (test-engine)
     (test-security)
     (test-cad-meshes)
+    (test-xr-and-audio)
     (test-clocks)
     (test-clock-pauses)
     (test-replay)
