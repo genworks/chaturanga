@@ -608,6 +608,63 @@
                        (= (the-object pg (chaturanga::effective-ply)) 4))))
       (chaturanga::cs-with-lock (remhash tname chaturanga::*cs-tables*)))))
 
+(defun test-piece-shapes ()
+  ;; the shape text: letters and whole numbers, kept to their ranges and steps
+  (check "shape-standard-is-nil" (null (chaturanga::cs-clean-shape "h100g100m6q8b24p100k100")))
+  (check "shape-empty-is-nil" (and (null (chaturanga::cs-clean-shape "")) (null (chaturanga::cs-clean-shape nil))))
+  (check "shape-one-named" (equal (chaturanga::cs-shape-key (chaturanga::cs-clean-shape "m7"))
+                                  "h100g100m7q8b24p100k100"))
+  (check "shape-out-of-range-is-standard"
+         (null (chaturanga::cs-clean-shape "h999g1m99q0b5000p7k1000")))
+  (check "shape-on-its-step" (= (getf (chaturanga::cs-clean-shape "h107") :height) 105))
+  (check "shape-odd-text" (null (chaturanga::cs-clean-shape "<script>h</script>m-3q")))
+  (check "shape-key-of-nil" (string= (chaturanga::cs-shape-key nil) ""))
+  ;; the model's own parameters
+  (flet ((tris (type &rest args) (the-object (apply #'make-object type :detail :coarse args) chaturanga::triangle-count))
+         (top (type &rest args)
+           (reduce #'max (map 'list #'get-z (the-object (apply #'make-object type :detail :coarse args)
+                                                        chaturanga::mesh-points)))))
+    (let ((cached (hash-table-count chaturanga::*bp-mesh-cache*)))
+      (check "shape-merlons-add-triangles"
+             (< (tris 'chaturanga::staunton-rook :merlons 4) (tris 'chaturanga::staunton-rook :merlons 8)))
+      (check "shape-crown-adds-triangles"
+             (< (tris 'chaturanga::staunton-queen :crown-balls 5) (tris 'chaturanga::staunton-queen :crown-balls 12)))
+      (let ((std (top 'chaturanga::staunton-king)))
+        (check "shape-height-scales-the-top"
+               (< (abs (- (top 'chaturanga::staunton-king :height-factor 6/5) (* 1.2 std))) 2))
+        (check "shape-girth-keeps-the-top"
+               (< (abs (- (top 'chaturanga::staunton-king :girth-factor 6/5) std)) 2))
+        (check "shape-cross-raises-the-top"
+               (> (top 'chaturanga::staunton-king :cross-factor 7/5) (+ std 50))))
+      (check "shape-pawn-head-raises-the-top"
+             (> (top 'chaturanga::staunton-pawn :head-factor 5/4) (+ (top 'chaturanga::staunton-pawn) 30)))
+      (check "shape-bishop-cut-widths"
+             (every (lambda (w) (plusp (tris 'chaturanga::staunton-bishop :cut-width w))) '(12 24 36)))
+      ;; a shape made for one viewer is not kept; the standard pieces are
+      (check "shape-not-kept" (<= (hash-table-count chaturanga::*bp-mesh-cache*) (+ cached 6)))))
+  ;; the JSON a page is sent: the six kinds, no furniture
+  (let ((js (chaturanga::cs-piece-json :coarse (chaturanga::cs-clean-shape "h120g85m8q5b36p80k140"))))
+    (check "shape-json-six-kinds"
+           (and (every (lambda (k) (search (format nil "\"~a\":{\"groups\"" k) js)) '("K" "Q" "R" "B" "N" "P"))
+                (null (search "\"T\":{" js)) (null (search "\"S\":{" js)))))
+  ;; the page: nothing for the standard shape or with the 3D board off, the shape's key otherwise
+  (let ((pg (make-object 'chaturanga::app)))
+    (check "shape-page-standard-empty"
+           (and (null (the-object pg chaturanga::piece-shape))
+                (search "data-key=\"\"" (the-object pg chaturanga::my-pieces-html))))
+    (the-object pg chaturanga::shape-control (set-slot! :value "m8k140"))
+    (check "shape-page-off-while-flat"
+           (and (the-object pg chaturanga::piece-shape)
+                (search "data-key=\"\"" (the-object pg chaturanga::my-pieces-html))))
+    (the-object pg chaturanga::show-3d-control (set-slot! :value t))
+    (check "shape-page-key"
+           (search "data-key=\"h100g100m8q8b24p100k140-fine\"" (the-object pg chaturanga::my-pieces-html)))
+    (check "shape-page-json-escaped"
+           (and (search "&quot;kinds&quot;" (the-object pg chaturanga::my-pieces-html))
+                (null (search "\"kinds\"" (the-object pg chaturanga::my-pieces-html)))))
+    (check "shape-page-sliders-follow"
+           (search "data-shape=\"m\"" (the-object pg chaturanga::body)))))
+
 (defun run-all ()
   (let ((*pass* 0) (*fail* 0) (*failures* nil)
         (t0 (get-internal-real-time)))
@@ -618,6 +675,7 @@
     (test-engine)
     (test-security)
     (test-cad-meshes)
+    (test-piece-shapes)
     (test-xr-and-audio)
     (test-clocks)
     (test-clock-pauses)
