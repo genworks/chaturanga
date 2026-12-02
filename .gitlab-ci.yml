@@ -45,6 +45,10 @@ variables:
   # carries curl and tar, not git).
   DEMOS_ARCHIVE: "https://github.com/genworks/demos/archive/refs/heads/devo.tar.gz"
   MONOCLE_ARCHIVE: "https://gitlab.common-lisp.net/clo/monocle/-/archive/master/monocle-master.tar.gz"
+  # The skies' library, a sibling project on this GitLab, at the commit this one is built
+  # against (move the pin to take a newer one).  Fetched with the job's own token, which
+  # needs this project on genworks/sky-textures' job-token allowlist.
+  SKY_TEXTURES_REF: "609a179"
 
 .fetch-lab: &fetch-lab
   - rm -rf /tmp/chaturanga && cp -r "$CI_PROJECT_DIR" /tmp/chaturanga
@@ -52,6 +56,10 @@ variables:
   - curl -fsSL "$DEMOS_ARCHIVE" | tar xz --strip-components=1 -C /tmp/demos
   - rm -rf /tmp/monocle && mkdir /tmp/monocle
   - curl -fsSL "$MONOCLE_ARCHIVE" | tar xz --strip-components=1 -C /tmp/monocle
+  - rm -rf /tmp/sky-textures && mkdir /tmp/sky-textures
+  - curl -fsSL --header "JOB-TOKEN: $CI_JOB_TOKEN"
+      "$CI_API_V4_URL/projects/genworks%2Fsky-textures/repository/archive.tar.gz?sha=$SKY_TEXTURES_REF"
+      | tar xz --strip-components=1 -C /tmp/sky-textures
 
 cold-load:
   stage: cold-load
@@ -61,7 +69,7 @@ cold-load:
   script:
     - *fetch-lab
     - cd /opt/gendl
-    - CHATURANGA_DIR=/tmp/chaturanga DEMOS_DIR=/tmp/demos MONOCLE_DIR=/tmp/monocle
+    - CHATURANGA_DIR=/tmp/chaturanga SKY_TEXTURES_DIR=/tmp/sky-textures DEMOS_DIR=/tmp/demos MONOCLE_DIR=/tmp/monocle
       ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/ci/cold-load.lisp
 
 # The regression: today it runs on a development host against a live
@@ -115,8 +123,8 @@ deploy:
   script:
     - *fetch-lab
     - cd /opt/gendl
-    - ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/build/handover.lisp
-      --eval "(chaturanga-build:write-handover \"$CI_PROJECT_DIR/chaturanga.lisp\" :commit \"$CI_COMMIT_SHA\")"
+    - SKY_TEXTURES_DIR=/tmp/sky-textures ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/build/handover.lisp
+      --eval "(chaturanga-build:write-handover \"$CI_PROJECT_DIR/chaturanga.lisp\" :commit \"$CI_COMMIT_SHA\" :library-commits '((\"sky-textures\" . \"$SKY_TEXTURES_REF\")))"
       --eval "(uiop:quit 0)"
     - mkdir -p "$HOME/.config/prompt-lab"
     - chmod 600 "$PL_DEPLOY_TOKEN"
@@ -137,3 +145,5 @@ deploy:
 # 3. The regression job (above).
 # 4. That the runner reaches the private front's address, and that
 #    pl-deploy's --open works from a job (it is proven from a shell).
+# 5. genworks/sky-textures allows this project's job token (its CI/CD
+#    settings, "Job token permissions"), so the fetch above works.

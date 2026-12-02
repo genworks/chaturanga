@@ -30,8 +30,9 @@
 ;;;;
 ;;;; Locally:
 ;;;;   docker run --rm -v <checkouts>:/src:ro --entrypoint bash genworks/gendl:devo-ccl -c \
-;;;;     'cp -r /src/chaturanga /tmp/ && cp -r /src/demos /tmp/ && cp -r /src/monocle /tmp/ &&
-;;;;      cd /opt/gendl && CHATURANGA_DIR=/tmp/chaturanga DEMOS_DIR=/tmp/demos MONOCLE_DIR=/tmp/monocle \
+;;;;     'cp -r /src/chaturanga /src/sky-textures /src/demos /src/monocle /tmp/ &&
+;;;;      cd /opt/gendl && CHATURANGA_DIR=/tmp/chaturanga SKY_TEXTURES_DIR=/tmp/sky-textures \
+;;;;      DEMOS_DIR=/tmp/demos MONOCLE_DIR=/tmp/monocle \
 ;;;;      ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/ci/cold-load.lisp'
 
 (in-package :gdl-user)
@@ -48,6 +49,8 @@
       (error "Set CHATURANGA_DIR or CI_PROJECT_DIR to the chaturanga checkout.")))
 (defparameter *demos-dir* (or (env-dir "DEMOS_DIR") (error "Set DEMOS_DIR to a demos checkout.")))
 (defparameter *monocle-dir* (env-dir "MONOCLE_DIR"))
+(defparameter *sky-textures-dir*
+  (or (env-dir "SKY_TEXTURES_DIR") (error "Set SKY_TEXTURES_DIR to a sky-textures checkout.")))
 
 (defvar *failures* nil "((what problem ...) ...), newest first.")
 
@@ -66,7 +69,7 @@
 (format t "~&Cold load of Chaturanga from ~a~%Image: ~a ~a, Gendl ~a~%"
         *chaturanga-dir* (lisp-implementation-type) (lisp-implementation-version) *gendl-version*)
 
-(dolist (dir (remove nil (list *chaturanga-dir* *demos-dir* *monocle-dir*)))
+(dolist (dir (remove nil (list *chaturanga-dir* *sky-textures-dir* *demos-dir* *monocle-dir*)))
   (pushnew (namestring dir) ql:*local-project-directories* :test #'equalp))
 (ql:register-local-projects)
 
@@ -93,6 +96,14 @@
              (error "~d warning~:p:~{~%        ~a~}" (length warnings) (reverse warnings)))
            (find-class (uiop:find-symbol* "APP" :chaturanga)))))
 
+;;; 2b. The skies: every file sky-textures names is in its checkout.
+(step! "the skies' files"
+       (lambda ()
+         (let ((missing (remove-if (lambda (f) (probe-file (uiop:symbol-call :sky-textures :sky-file-path f)))
+                                   (uiop:symbol-call :sky-textures :sky-file-names))))
+           (when missing (error "missing: ~{~a~^, ~}" missing))
+           t)))
+
 ;;; 3. The page, from this image's own server.
 (defun http-port ()
   (or (and (boundp 'gwl:*http-port*) (integerp gwl:*http-port*) gwl:*http-port*)
@@ -117,7 +128,9 @@
        (lambda ()
          (load (merge-pathnames "build/handover.lisp" *chaturanga-dir*))
          (uiop:symbol-call :chaturanga-build :write-handover *handover* :root *chaturanga-dir*
-                           :commit (or (uiop:getenv "CI_COMMIT_SHA") "local"))
+                           :commit (or (uiop:getenv "CI_COMMIT_SHA") "local")
+                           :library-commits (let ((c (uiop:getenv "SKY_TEXTURES_REF")))
+                                              (and c (list (cons "sky-textures" c)))))
          (load (merge-pathnames "admit.lisp" *chaturanga-dir*))
          (let ((r (uiop:symbol-call :chaturanga-admit :check *handover*)))
            (format t "~&      ~s~%" r)
