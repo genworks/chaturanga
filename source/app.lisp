@@ -8,11 +8,11 @@
   :input-slots
   ((title "Chess")
    ;; the skies, the landing's picture of the 3D board, the sky tiles' sprite, the board's
-   ;; textures, the pieces' meshes and (public-24) their texture atlases, shown to the browser
-   ;; by the lab's files door (at most 24 files and 10 MB a deployment: 23 files, 8,041,938
-   ;; bytes, sky-atlas-24)
+   ;; textures, the pieces' meshes, (public-24) their texture atlases and the pieces as print
+   ;; solids, shown to the browser by the lab's files door (at most 24 files and 10 MB a
+   ;; deployment: 24 files, 8,893,564 bytes, sky-atlas-25; the door has room for no more files)
    (public-files (append (cs-sky-files) (list "chess-3d.jpg" *cs-sky-thumbs*) *cs-board-files* (mapcar #'cdr *cs-piece-files*)
-                         *cs-piece-tex-files*))
+                         *cs-piece-tex-files* (list *cs-print-file*)))
    (use-x-ite? t)                       ; the 3D pane is drawn by X_ITE, with its WebXR headset button
    (objects (list (the board-3d))))
   :computed-slots
@@ -50,6 +50,7 @@
    (camera "default" :settable)   ; public-21: the menu's Camera choice
    (bound-key nil :settable)
    (selected nil :settable)
+   (review-ply nil :settable)  ; nil = live; integer 0..(live-ply-1) = per-page historical ply inspection
    (notice "" :settable)
    ;; the Games list (public-17): shown or not; what it last showed (cs-games-key), refreshed by
    ;; the heartbeat; and, for a watcher who arrived past the 3D cap, no 3D pieces
@@ -137,8 +138,9 @@
               (:h2 "Play a friend")
               (:div :id "chess-namebox" (str (the name-form)))
               (:div :id "chess-setup"
+                (:div :style "margin-top:10px" (str (the friend-clock-form)))
                 (:button :type "button" :style (concatenate 'string *cs-big-btn* ";margin-top:12px")
-                         :onclick (the (gdl-ajax-call :function-key :new-table :form-controls (list (the act-key-control))))
+                         :onclick (the (gdl-ajax-call :function-key :new-table :form-controls (list (the act-key-control) (the friend-clock-control))))
                          "New table")
                 (:p :class "chess-note" "You get a link to send. Your friend opens it and takes the other seat; until they do, anyone on the public Games list can take it.")
                 (:details
@@ -160,10 +162,10 @@
               (str (the computer-form))
               (:p :style "margin-top:12px;display:flex;flex-wrap:wrap;gap:8px"
                   (:button :type "button" :style *cs-btn*
-                           :onclick (the (gdl-ajax-call :function-key :play-white-vs-computer :form-controls (list (the act-key-control))))
+                           :onclick (the (gdl-ajax-call :function-key :play-white-vs-computer :form-controls (list (the act-key-control) (the strength-control) (the computer-clock-control))))
                            "I play White")
                   (:button :type "button" :style *cs-btn*
-                           :onclick (the (gdl-ajax-call :function-key :play-black-vs-computer :form-controls (list (the act-key-control))))
+                           :onclick (the (gdl-ajax-call :function-key :play-black-vs-computer :form-controls (list (the act-key-control) (the strength-control) (the computer-clock-control))))
                            "I play Black"))
               (:p :class "chess-note" "Easy, Medium or Hard, at a table of your own.")))
           (:figure :class "chess-feature"
@@ -275,12 +277,13 @@
                 (:select :id "chess-stl-kind" :aria-label "Piece to export as STL"
                          :style "min-height:44px;padding:0 10px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font:inherit"
                   (:option :value "K" "King (100 mm)")
-                  (:option :value "Q" "Queen (90 mm)")
+                  (:option :value "Q" "Queen (89 mm)")
                   (:option :value "R" "Rook (64 mm)")
                   (:option :value "B" "Bishop (80 mm)")
-                  (:option :value "N" "Knight (72 mm)")
-                  (:option :value "P" "Pawn (48 mm)"))
-                (:button :type "button" :id "chess-stl-btn"
+                  (:option :value "N" "Knight (75 mm)")
+                  (:option :value "P" "Pawn (51 mm)"))
+                ;; the closed solids (cs-write-print-files), from which the script writes the STL
+                (:button :type "button" :id "chess-stl-btn" :data-print (cs-amp (cs-sky-url *cs-print-file*))
                          :onclick "window.chessDownloadStl&&window.chessDownloadStl(document.getElementById('chess-stl-kind').value,this)"
                          "Download piece STL"))
               ;; public-22: how often this server re-synced a stale board (heal-board!)
@@ -337,7 +340,8 @@
         (:script (str *cs-3d-js*))
         (:script (str *cs-cue-js*))
         (:script (str *cs-piece-tex-js*))
-        (:script (str *cs-menu-js*)))))
+        (:script (str *cs-menu-js*))
+        (:script (str *cs-clock-js*)))))
    (show-3d-form
     ;; the board's switch: the 3D board or the flat one, in the same place (public-16)
     (with-form-string (:class "grid gap-6")
@@ -423,17 +427,26 @@
    (light-form
     (with-form-string (:class "grid gap-6")
       (str (the (param-field "Lighting" (the light-control))))))
-   (computer-form
+   (friend-clock-form
     (with-form-string (:class "grid gap-6")
-      (str (the (param-field "Computer strength" (the strength-control))))))
+      (str (the (param-field "Time control" (the friend-clock-control))))))
+   (computer-form
+    (with-form-string (:class "grid gap-4")
+      (str (the (param-field "Computer strength" (the strength-control))))
+      (str (the (param-field "Time control" (the computer-clock-control))))))
    (board-html
     (let* ((tbl (the shared))
-           (pos (the-object tbl position-now))
+           (all-moves (the-object tbl game moves))
+           (lp (length all-moves))
+           (ep (the (effective-ply)))
+           (rev? (the (reviewing?)))
+           (pos (nth ep (the-object tbl game positions)))
            (pl (the-object pos placement))
            (me (the visitor-id))
-           (mover? (and (the (my-color)) (the-object tbl (may-move? me))))
+           (mover? (and (not rev?) (the (my-color)) (the-object tbl (may-move? me))))
            (my-moves (when mover? (the-object pos legal-moves)))
            (note (cond (mover? "")
+                       (rev? "Viewing move history. Click Back to live to play.")
                        ((null (the (my-color))) "You are only watching.")
                        ((the-object tbl waiting-for-opponent?) "Waiting for an opponent.")
                        ((not (eq (the-object tbl game-status) :playing)) "The game is over.")
@@ -444,10 +457,12 @@
            ;; public-18b: the checking pieces too, for their outline and the 3D cue
            (checkers (when hot-king (the-object pos checkers)))
            ;; public-28: the last move, marked on both boards (the 3D script reads data-last)
-           (last-mv (car (last (the-object tbl game moves))))
+           (last-mv (when (plusp ep) (nth (1- ep) all-moves)))
+           (default-focus-sq (or (and last-mv (second last-mv)) (if black? 52 12)))
            (ranks (if black? '(0 1 2 3 4 5 6 7) '(7 6 5 4 3 2 1 0)))
            (files (if black? '(7 6 5 4 3 2 1 0) '(0 1 2 3 4 5 6 7))))
       (the seen)
+      (the review-ply)
       (with-lhtml-string ()
         (:div :class "chess-moves" :style "display:none"
           (dolist (m my-moves)
@@ -462,19 +477,22 @@
                                 :onclick (the (gdl-ajax-call :function-key :play-move
                                                              :arguments (list (first m) (second m))
                                                              :form-controls (list (the act-key-control))))))))))
-        (:table :class "chess-board" :data-note note :data-side (if black? "black" "white")
+        (:table :class "chess-board" :role "grid" :aria-label "Chess board"
+                :data-note note :data-side (if black? "black" "white")
                 :data-watcher (if (the (my-color)) "" "1")
                 :data-table (cs-esc (or (the my-table-name) ""))
-                :data-ply (format nil "~d" (length (the-object tbl game moves)))
+                :data-ply (format nil "~d" ep)
+                :data-live-ply (format nil "~d" lp)
+                :data-reviewing (if rev? "1" "")
                 :data-last (if last-mv (format nil "~d ~d" (first last-mv) (second last-mv)) "")
                 :data-check (if hot-king (format nil "~d" hot-king) "")
                 :data-checkers (format nil "~{~d~^ ~}" checkers)
-                :data-status (if (eq (the-object tbl game-status) :checkmate) "mate" "")
+                :data-status (if (eq (the-object pos status) :checkmate) "mate" "")
                 :style "border-collapse:collapse;touch-action:none;user-select:none;-webkit-user-select:none;"
           (dolist (r ranks)
             (htm
-             (:tr
-              (:td :style "width:max(14px,min(30px,calc(var(--sq)*.3)));font-size:clamp(12px,calc(var(--sq)*.2),22px);text-align:center;color:#666" (fmt "~d" (1+ r)))
+             (:tr :role "row"
+              (:td :aria-hidden "true" :style "width:max(14px,min(30px,calc(var(--sq)*.3)));font-size:clamp(12px,calc(var(--sq)*.2),22px);text-align:center;color:#666" (fmt "~d" (1+ r)))
               (dolist (f files)
                 (let* ((i (+ (* r 8) f))
                        (p (svref pl i))
@@ -489,7 +507,10 @@
                                (format nil "radial-gradient(ellipse at center,rgba(255,0,0,1) 0%,rgba(231,0,0,1) 25%,rgba(169,0,0,0) 89%,rgba(158,0,0,0) 100%),~a" base)
                                base)))
                   (htm
-                   (:td :data-sq (format nil "~d" i) :data-bg bg
+                   (:td :role "gridcell"
+                        :tabindex (if (eql i default-focus-sq) "0" "-1")
+                        :aria-label (cs-square-aria-label i p)
+                        :data-sq (format nil "~d" i) :data-bg bg
                         :data-p (if p "1" "")
                         :data-k (if p (string (cs-kind-char p)) "")
                         :data-c (cond ((null p) "") ((eq (cs-color p) :white) "w") (t "b"))
@@ -505,7 +526,7 @@
                             (str (cs-piece-svg p))
                             (str (string (code-char 160)))))))))))
 
-          (:tr (:td)
+          (:tr :aria-hidden "true" (:td)
                (dolist (f files)
                  (htm (:td :style "text-align:center;color:#666;font-size:clamp(12px,calc(var(--sq)*.2),22px)"
                            (str (string (code-char (+ 97 f))))))))))))
@@ -532,6 +553,10 @@
                             (fmt "~a resigned: ~a wins"
                                  (if (eq rb :white) "White" "Black")
                                  (if (eq rb :white) "Black" "White"))))
+                         ((eq st :timeout)
+                          (let ((tl (the-object tbl timeout-loser)))
+                            (fmt "Time out: ~a wins"
+                                 (if (eq tl :white) "Black" "White"))))
                          ((the-object tbl waiting-for-opponent?)
                           (let* ((frees (remove-if (lambda (x) (the-object x holder))
                                                    (list-elements (the-object tbl seats))))
@@ -566,9 +591,13 @@
                (st (the-object tbl game-status))
                (turn (the-object tbl turn))
                (rb (the-object tbl resigned-by))
+               (tl (the-object tbl timeout-loser))
+               (lp (length texts))
+               (ep (the (effective-ply)))
                (res (case st
                       (:checkmate (if (eq turn :white) "0-1" "1-0"))
                       (:resigned (if (eq rb :white) "0-1" "1-0"))
+                      (:timeout (if (eq tl :white) "0-1" "1-0"))
                       ((:stalemate :draw-material :draw-repetition :draw-50-move :draw-agreed) "1/2-1/2")
                       (t "*")))
                (reason (case st
@@ -579,19 +608,51 @@
                          (:draw-50-move "50-move rule")
                          (:draw-agreed "agreement")
                          (:resigned "resignation")
+                         (:timeout "Time forfeit")
                          (t "unterminated")))
-               (pgn (cs-pgn-text 1 w-lbl b-lbl res reason texts (length texts)
+               (pgn (cs-pgn-text 1 w-lbl b-lbl res reason texts lp
                                  :event "Chaturanga" :site (or (the my-table-name) "?"))))
           (the seen)
+          (the review-ply)
           (with-lhtml-string ()
             (if (null texts)
                 (htm (:p :class "chess-note" "No moves yet."))
-                (htm (:table :class "chess-moves-list"
+                (htm (:div :class "chess-replay-bar" :role "group" :aria-label "Move replay controls"
+                       (:button :type "button" :id "chess-rev-start" :aria-label "Start position" :title "Start position"
+                                :disabled (when (zerop ep) "disabled")
+                                :onclick (the (gdl-ajax-call :function-key :review-start))
+                                "|<")
+                       (:button :type "button" :id "chess-rev-prev" :aria-label "Previous move" :title "Previous move (Left arrow)"
+                                :disabled (when (zerop ep) "disabled")
+                                :onclick (the (gdl-ajax-call :function-key :review-prev))
+                                "<")
+                       (:button :type "button" :id "chess-rev-next" :aria-label "Next move" :title "Next move (Right arrow)"
+                                :disabled (when (>= ep lp) "disabled")
+                                :onclick (the (gdl-ajax-call :function-key :review-next))
+                                ">")
+                       (:button :type "button" :id "chess-rev-live" :aria-label "Live position" :title "Back to live"
+                                :disabled (when (>= ep lp) "disabled")
+                                :onclick (the (gdl-ajax-call :function-key :review-live))
+                                ">|"))
+                     (:table :class "chess-moves-list"
                        (loop for tail on texts by #'cddr
                              for n from 1
+                             for wp = (1- (* 2 n))
+                             for bp = (* 2 n)
                              do (htm (:tr (:td :class "chess-mn" (fmt "~d." n))
-                                          (:td (str (cs-esc (first tail))))
-                                          (:td (str (cs-esc (or (second tail) ""))))))))
+                                          (:td (:button :type "button"
+                                                        :class (if (= ep wp) "chess-move-btn on" "chess-move-btn")
+                                                        :data-ply (format nil "~d" wp)
+                                                        :aria-current (when (= ep wp) "step")
+                                                        :onclick (the (gdl-ajax-call :function-key :set-review-ply :arguments (list wp)))
+                                                        (str (cs-esc (first tail)))))
+                                          (:td (when (second tail)
+                                                 (htm (:button :type "button"
+                                                               :class (if (= ep bp) "chess-move-btn on" "chess-move-btn")
+                                                               :data-ply (format nil "~d" bp)
+                                                               :aria-current (when (= ep bp) "step")
+                                                               :onclick (the (gdl-ajax-call :function-key :set-review-ply :arguments (list bp)))
+                                                               (str (cs-esc (second tail)))))))))))
                      (:details :class "chess-pgn-box"
                        (:summary "PGN")
                        (:textarea :id "chess-pgn-text" :readonly "readonly" :rows "6" (str (cs-esc pgn)))
@@ -617,7 +678,11 @@
                           (:span :class "chess-cap-lbl" "Black:")
                           (dolist (p by-b) (htm (str (cs-piece-svg p))))
                           (when (minusp diff) (htm (:span :class "chess-mat-diff" (fmt "+~d" (- diff))))))))))
-        (:p :style "color:#666" (str (format nil "Table: ~a" (cs-esc (the my-table-name)))))
+        (:p :style "color:#666"
+            (str (format nil "Table: ~a~@[ · ~a~]"
+                         (cs-esc (the my-table-name))
+                         (when (the-object tbl time-control)
+                           (cs-time-control-label (the-object tbl time-control))))))
         (dolist (s (list-elements (the-object tbl seats)))
           (let ((h (the-object s holder)))
             (htm (:p (:b (fmt "~a: " (if (eq (the-object s color) :white) "White" "Black")))
@@ -678,7 +743,25 @@
                                   "Accept draw")
                          (:button :type "button" :style *cs-btn*
                                   :onclick (the (gdl-ajax-call :function-key :decline-draw :form-controls (list (the act-key-control))))
-                                  "Decline"))))))
+                                  "Decline")))))
+          ;; public-30: a redo asked for, as an undo is
+          (let ((ro (the-object tbl redo-offer)))
+            (when (and mine ro (eq (the-object tbl game-status) :playing))
+              (if (eq (first ro) mine)
+                  (htm (:p :style "color:#1d4ed8;font-weight:600"
+                           "Redo requested (waiting for opponent). "
+                           (:button :type "button" :style *cs-btn*
+                                    :onclick (the (gdl-ajax-call :function-key :decline-redo :form-controls (list (the act-key-control))))
+                                    "Cancel")))
+                  (htm (:p :style "color:#1d4ed8;font-weight:600"
+                           (fmt "~a asks to redo ~:[the last undo~;every move taken back~]. "
+                                (if (eq (first ro) :white) "White" "Black") (second ro))
+                           (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#047857")
+                                    :onclick (the (gdl-ajax-call :function-key :accept-redo :form-controls (list (the act-key-control))))
+                                    "Accept redo")
+                           (:button :type "button" :style *cs-btn*
+                                    :onclick (the (gdl-ajax-call :function-key :decline-redo :form-controls (list (the act-key-control))))
+                                    "Decline")))))))
         (when (plusp (length (the notice)))
           (htm (:p :style "color:#b91c1c" (esc (the notice)))))
         (:p :style "margin:10px 0"
@@ -692,6 +775,17 @@
                             "New game")
                    (:button :type "button" :style *cs-btn*
                             :onclick (the (gdl-ajax-call :function-key :undo-move :form-controls (list (the act-key-control)))) "Undo")
+                   ;; public-30: shown while there are moves Undo took back
+                   (cond ((the-object tbl replaying)
+                          (htm (:span :class "chess-replaying" :style "margin-right:8px;color:#2563eb;font-weight:600" "Replaying...")))
+                         ((and (the-object tbl redo) (null (the-object tbl redo-offer))
+                               (eq (the-object tbl game-status) :playing))
+                          (htm (:button :type "button" :style *cs-btn*
+                                        :onclick (the (gdl-ajax-call :function-key :redo-move :form-controls (list (the act-key-control))))
+                                        "Redo")
+                               (:button :type "button" :style *cs-btn*
+                                        :onclick (the (gdl-ajax-call :function-key :redo-all :form-controls (list (the act-key-control))))
+                                        "Redo all"))))
                    (when (and (the-object tbl both-seated?) (eq (the-object tbl game-status) :playing))
                      (htm (:button :type "button" :style (concatenate 'string *cs-btn* ";background:#b91c1c")
                                    :onclick (concatenate 'string
@@ -757,6 +851,8 @@
                                             (:resigned (format nil "~a resigned: ~a won"
                                                                (if (eq (getf r :resigned-by) :white) "White" "Black")
                                                                (if (eq (getf r :resigned-by) :white) "Black" "White")))
+                                            (:timeout (format nil "Time out: ~a won"
+                                                              (if (eq (getf r :timeout-loser) :white) "Black" "White")))
                                             (t "Finished"))))))
                           (htm (:div :class "chess-game-row" :data-table (cs-esc name)
                                      :style "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid #f3f4f6"
@@ -782,6 +878,7 @@
     (if (the shared)
         (let* ((tbl (the shared)) (me (the visitor-id)) (mine (the (my-color))))
           (the seen)
+          (the review-ply)
           (with-lhtml-string ()
             (when mine (htm (:span :class "chess-seated" :style "display:none")))
             (when (and mine (the-object tbl (may-move? me)))
@@ -805,6 +902,43 @@
                      (:button :type "button" :style *cs-btn* :onclick "window.chessCopy()" "Copy"))
                  (:p :class "chess-local-note" :style "display:none;color:#b91c1c;margin-top:6px"
                      "This link works only on this computer. Open this page by the computer's network address instead, then send the new link."))))
+            ;; chess clocks (when a time control is active on this table)
+            (when (the-object tbl time-control)
+              (multiple-value-bind (w-ms b-ms run?) (the-object tbl (clock-remaining-ms))
+                (let* ((turn (the-object tbl turn))
+                       (w-cls (format nil "chess-clock chess-clock-w~a~a~a"
+                                      (if (and run? (eq turn :white)) " active" "")
+                                      (if (and (< w-ms 30000) (>= w-ms 10000)) " low" "")
+                                      (if (< w-ms 10000) " crit" "")))
+                       (b-cls (format nil "chess-clock chess-clock-b~a~a~a"
+                                      (if (and run? (eq turn :black)) " active" "")
+                                      (if (and (< b-ms 30000) (>= b-ms 10000)) " low" "")
+                                      (if (< b-ms 10000) " crit" ""))))
+                  (htm (:div :id "chess-clocks" :class "chess-clocks" :role "region" :aria-label "Chess clocks"
+                             :data-clock-w (format nil "~d" w-ms)
+                             :data-clock-b (format nil "~d" b-ms)
+                             :data-clock-turn (if (eq turn :white) "white" "black")
+                             :data-clock-run (if run? "1" "0")
+                             :data-clock-stamp (format nil "~d" (cs-now-ms))
+                             :data-clock-tc (cs-esc (cs-time-control-label (the-object tbl time-control)))
+                             (:div :class w-cls :data-clock-side "white"
+                                   (:span :class "chess-clock-side"
+                                          (:span :class "chess-clock-dot" :aria-hidden "true")
+                                          (:span "White"))
+                                   (:span :class "chess-clock-val" (str (cs-format-clock-ms w-ms))))
+                             (:div :class b-cls :data-clock-side "black"
+                                   (:span :class "chess-clock-side"
+                                          (:span :class "chess-clock-dot" :aria-hidden "true")
+                                          (:span "Black"))
+                                   (:span :class "chess-clock-val" (str (cs-format-clock-ms b-ms)))))))))
+            ;; move-history replay banner (per-page; does not affect opponent or live game)
+            (when (the (reviewing?))
+              (let ((ep (the (effective-ply))) (lp (the (live-ply))))
+                (htm (:div :id "chess-review-banner" :class "chess-review-banner" :role "status"
+                           (:span (fmt "Viewing move ~d of ~d" ep lp))
+                           (:button :type "button" :id "chess-review-live-btn" :class "chess-review-live-btn"
+                                    :onclick (the (gdl-ajax-call :function-key :review-live))
+                                    "Back to live")))))
             ;; the flat board; hidden while the 3D board is shown in its place (public-16)
             (:div :id "chess-2d-wrap" (str (the board-html)))
             ;; a short message from the board (the Check pill moved to the bar in public-21)
@@ -857,16 +991,50 @@
                                                 (list-elements (the-object tb seats))))))))
        (unless (equal snap (the seen))
          (unless (equal (first snap) (first (the seen)))
+           ;; a review ends when the game is no longer the one being reviewed with moves
+           ;; added (an undo, a new game): its ply would otherwise come back into force,
+           ;; on another game, once that game grew past it
+           (let ((old (first (the seen))) (new (first snap)))
+             (when (and (the review-ply)
+                        (or (< (length new) (length old))
+                            (not (equal old (subseq new 0 (length old))))))
+               (the (set-slot! :review-ply nil))))
            (the (set-slot! :selected nil))
            (the (set-slot! :notice "")))
          (the (set-slot! :seen snap)))
        (the (update-scene-side!))))
+   (live-ply ()
+     (if (the shared) (length (the-object (the shared) game moves)) 0))
+   (effective-ply ()
+     (let ((rp (the review-ply)) (lp (the (live-ply))))
+       (if (and (integerp rp) (<= 0 rp) (< rp lp)) rp lp)))
+   (reviewing? ()
+     (and (the shared) (integerp (the review-ply)) (< (the review-ply) (the (live-ply)))))
+   (set-review-ply (ply)
+     (when (the shared)
+       (let ((n (cs-int ply)) (lp (the (live-ply))))
+         (the (set-slot! :selected nil))
+         (the (set-slot! :review-ply (if (and n (>= n 0) (< n lp)) n nil)))))
+     nil)
+   (step-review (delta)
+     (when (the shared)
+       (let* ((d (or (cs-int delta) 0))
+              (lp (the (live-ply)))
+              (cur (the (effective-ply)))
+              (nxt (max 0 (min lp (+ cur d)))))
+         (the (set-slot! :selected nil))
+         (the (set-slot! :review-ply (if (< nxt lp) nxt nil)))))
+     nil)
+   (review-start () (the (set-review-ply 0)))
+   (review-prev () (the (step-review -1)))
+   (review-next () (the (step-review 1)))
+   (review-live () (the (set-review-ply nil)))
    (heal-board! ()
      ;; public-21: a page whose cached board disagrees with the table about its move buttons (a
      ;; table change that raced the board's computation; seen in a game against the computer) is
      ;; re-synced.  *cs-board-heals* counts them
      (let* ((tbl (the shared))
-            (should (and tbl (the (my-color)) (the-object tbl (may-move? (the visitor-id))) t))
+            (should (and tbl (not (the (reviewing?))) (the (my-color)) (the-object tbl (may-move? (the visitor-id))) t))
             (has (and tbl (search "data-mv" (the board-html)) t)))
        (unless (eq should has)
          (cs-with-lock (incf *cs-board-heals*))
@@ -887,6 +1055,7 @@
      (let ((old (the shared)))
        (when (and old (not (equal name (the my-table-name))))
          (the-object old (unwatch! self))))
+     (the (set-slot! :review-ply nil))
      (the (set-slot! :my-table-name name)))
    (register-name! ()
      ;; remember the visitor's typed name under the visitor key; true when it changed
@@ -948,8 +1117,10 @@
              (the-object (the table-control) (set-slot! :value name))
              (let ((tbl (the shared)))
                (the-object tbl (watch! self))
+               (the-object tbl (set-time-control! (the friend-clock-control value)))
                (the-object tbl (take! me :white))
                (the (set-slot! :selected nil))
+               (the (set-slot! :review-ply nil))
                (the (set-slot! :notice ""))
                (the (sync!)))))))
      nil)
@@ -1011,6 +1182,9 @@
            (the-object tbl (watch! self))
            (the-object tbl (sweep!))
            (the-object tbl (leave! me))
+           (when (null (the-object tbl game moves))
+             (the-object tbl (set-time-control! (the computer-clock-control value))))
+           (the (set-slot! :review-ply nil))
            (the (set-slot! :notice
                            (cond ((eq :taken (the-object tbl (take! me color))) "That seat is taken.")
                                  ((eq :taken (the-object tbl (seat-computer! (cs-other color) strength)))
@@ -1137,7 +1311,8 @@
        (when (and (the shared) (the (act-ok?)) (the (my-color)) from to (<= 0 from 63) (<= 0 to 63))
          (the (sync!))
          (let ((r (the-object (the shared) (play! (the visitor-id) from to promo))))
-           (the (set-slot! :notice (if (eq r :ok) "" "Move refused.")))
+           (the (set-slot! :notice (case r (:ok "") (:timeout "Time expired.") (t "Move refused."))))
+           (the (set-slot! :review-ply nil))
            (the (set-slot! :selected nil)))
          (the (sync!))))
      nil)
@@ -1145,7 +1320,10 @@
    ;; list) could otherwise wipe or take back moves in another person's game (public-18c)
    (new-game ()
      (when (and (the shared) (the (act-ok?)) (the (my-color)))
-       (the-object (the shared) (new-game!)) (the (set-slot! :selected nil)) (the (sync!)))
+       (the-object (the shared) (new-game!))
+       (the (set-slot! :selected nil))
+       (the (set-slot! :review-ply nil))
+       (the (sync!)))
      nil)
    (undo-move ()
      (when (and (the shared) (the (act-ok?)) (the (my-color)))
@@ -1162,6 +1340,30 @@
    (decline-undo ()
      (when (and (the shared) (the (act-ok?)) (the (my-color)))
        (the-object (the shared) (decline-undo! (the visitor-id)))
+       (the (sync!)))
+     nil)
+   ;; public-30: Redo and Redo all, for the two seated players as Undo is
+   (redo-move ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (request-redo! (the visitor-id) nil))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (redo-all ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (request-redo! (the visitor-id) t))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (accept-redo ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (accept-redo! (the visitor-id)))
+       (the (set-slot! :selected nil))
+       (the (sync!)))
+     nil)
+   (decline-redo ()
+     (when (and (the shared) (the (act-ok?)) (the (my-color)))
+       (the-object (the shared) (decline-redo! (the visitor-id)))
        (the (sync!)))
      nil)
    (resign-game ()
@@ -1198,6 +1400,12 @@
    (strength-control :type 'menu-form-control
                      :default "medium" :domain :string :size 1 :ajax-submit-on-change? t
                      :choice-plist '("easy" "Easy" "medium" "Medium" "hard" "Hard"))
+   (friend-clock-control :type 'menu-form-control
+                         :default "none" :domain :string :size 1 :ajax-submit-on-change? t
+                         :choice-plist (loop for tc in *cs-time-controls* append (list (first tc) (second tc))))
+   (computer-clock-control :type 'menu-form-control
+                           :default "none" :domain :string :size 1 :ajax-submit-on-change? t
+                           :choice-plist (loop for tc in *cs-time-controls* append (list (first tc) (second tc))))
    (exp-a-control :type 'menu-form-control
                   :default "easy" :domain :string :size 1 :ajax-submit-on-change? t
                   :choice-plist '("easy" "Easy" "medium" "Medium"))

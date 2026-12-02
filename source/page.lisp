@@ -100,6 +100,8 @@ then tables waiting for a second player, then finished games; at most *cs-games-
            (when (and fresh (or w b))
              (push (list :name name :white w :black b :kind kind :status status
                          :resigned-by (the-object tbl resigned-by)
+                         :timeout-loser (the-object tbl timeout-loser)
+                         :time-control (the-object tbl time-control)
                          :moves moves :turn (the-object tbl turn) :moved moved
                          :open (cond ((and (null w) b) :white) ((and w (null b)) :black)))
                    rows))))
@@ -202,7 +204,31 @@ body.chess-menu-open #chess-scrim{display:block}
 .chess-tiles button{width:100%;height:68px;border-radius:8px;border:2px solid transparent;position:relative;cursor:pointer;padding:0;color:#fff;font-size:12px;text-align:left;background-repeat:no-repeat}
 .chess-tiles button span{position:absolute;left:4px;right:2px;bottom:2px;text-shadow:0 0 3px #000,0 0 2px #000;line-height:1.1}
 .chess-tiles button.on{border-color:#2563eb;box-shadow:0 0 0 2px #2563eb}
-.chess-moves-list td{padding:1px 10px 1px 0;font:13px ui-monospace,monospace}.chess-mn{color:#6b7280}
+.chess-clocks{display:flex;gap:8px;align-items:center;justify-content:space-between;max-width:calc(var(--sq)*8 + 30px);margin:0 0 8px;flex-wrap:wrap}
+.chess-clock{flex:1 1 130px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-radius:10px;border:2px solid #d1d5db;background:#fff;color:#111827;font-variant-numeric:tabular-nums;transition:border-color .15s,background-color .15s}
+.chess-clock-side{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#4b5563}
+.chess-clock-dot{width:12px;height:12px;border-radius:50%;border:1.5px solid #374151;flex:none}
+.chess-clock-w .chess-clock-dot{background:#fff}
+.chess-clock-b .chess-clock-dot{background:#1f2937}
+.chess-clock-val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:700;letter-spacing:.02em}
+.chess-clock.active{border-color:#2563eb;background:#eff6ff}
+.chess-clock.low{border-color:#f59e0b;background:#fef3c7;color:#92400e}
+.chess-clock.low .chess-clock-side{color:#92400e}
+.chess-clock.crit{border-color:#dc2626;background:#fee2e2;color:#991b1b}
+.chess-clock.crit .chess-clock-side{color:#991b1b}
+.chess-review-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;max-width:calc(var(--sq)*8 + 30px);padding:8px 12px;margin:0 0 8px;background:#fef3c7;border:2px solid #f59e0b;border-radius:10px;color:#78350f;font-size:14px;font-weight:600}
+.chess-review-live-btn{min-height:36px;padding:4px 12px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.chess-review-live-btn:hover{background:#1e40af}
+.chess-replay-bar{display:flex;gap:4px;margin:4px 0 8px}
+.chess-replay-bar button{flex:1;min-height:38px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font-family:ui-monospace,monospace;font-size:14px;font-weight:700;cursor:pointer;padding:0 6px}
+.chess-replay-bar button:hover:not(:disabled){background:#eff6ff;border-color:#2563eb}
+.chess-replay-bar button:disabled{opacity:.4;cursor:default}
+.chess-moves-list td{padding:1px 6px 1px 0;font:13px ui-monospace,monospace}.chess-mn{color:#6b7280}
+.chess-move-btn{border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;padding:2px 6px;border-radius:5px;text-align:left}
+.chess-move-btn:hover{background:#eff6ff;color:#1d4ed8}
+.chess-move-btn.on{background:#1f2937;color:#fff;font-weight:700}
+.chess-board td[data-sq]:focus{outline:none}
+.chess-board td[data-sq]:focus-visible{outline:3px solid #2563eb;outline-offset:-3px;box-shadow:inset 0 0 0 2px #fff;position:relative;z-index:2}
 .chess-captured{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 10px;padding:6px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;color:#374151}
 .chess-cap-side{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px}
 .chess-cap-lbl{font-weight:600;margin-right:4px;color:#4b5563}
@@ -599,7 +625,8 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                  (let* ((ply (attr tb "data-ply")) (chk (attr tb "data-check"))
                         (cks (attr tb "data-checkers")) (key (+ ply "|" chk "|" cks)))
                    (unless (= key last-key)
-                     (when (and last-key chk (> (parse-int ply 10) (parse-int (ps:@ cue ply) 10)))
+                     (when (and last-key chk (not (= (attr tb "data-reviewing") "1"))
+                                (> (parse-int ply 10) (parse-int (ps:@ cue ply) 10)))
                        (chime (= (attr tb "data-status") "mate") (parse-int chk 10)))
                      (setf last-key key t0 (ps:chain -date (now)) steady nil)
                      (setf (ps:@ cue ply) ply (ps:@ cue check) chk (ps:@ cue checkers) cks)))))
@@ -630,6 +657,60 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                                (ps:chain document (add-event-listener ty (lambda () (when on (audio))) t)))))
          (set-interval tick 60)))))
   "The check cue and the speaker button (public-18b), written in Parenscript.")
+
+;;; Client-side smooth 100 ms chess clock display, synced to server-rendered data-clock-* attributes.
+;;; Displays MM:SS normally, turns amber below 30 s, turns red and shows tenths below 10 s, and
+;;; nudges the server poll once when a running clock reaches 0 so flag-fall is confirmed promptly.
+(defparameter *cs-clock-js*
+  (cs-ps
+   '((lambda ()
+       (let ((last-key nil) (base-w 0) (base-b 0) (synced-at 0) (poked-key nil)
+             (st (setf (ps:@ window chess-clock)
+                       (ps:create :w nil :b nil :turn "" :run false :ticks 0))))
+         (defun fmt (ms)
+           (let ((m (if (< ms 0) 0 ms)))
+             (if (< m 10000)
+                 (let* ((tenths (if (= m 0) 0 (ps:chain -math (min 99 (ps:chain -math (ceil (/ m 100)))))))
+                        (secs (ps:chain -math (floor (/ tenths 10))))
+                        (t1 (rem tenths 10)))
+                   (+ "0:" (if (< secs 10) "0" "") secs "." t1))
+                 (let* ((tot (ps:chain -math (ceil (/ m 1000))))
+                        (mins (ps:chain -math (floor (/ tot 60))))
+                        (secs (rem tot 60)))
+                   (+ mins ":" (if (< secs 10) "0" "") secs)))))
+         (defun paint-pill (el ms active run)
+           (when el
+             (let ((v (ps:chain el (query-selector ".chess-clock-val"))))
+               (when v (setf (ps:@ v text-content) (fmt ms))))
+             (ps:chain el class-list (toggle "active" (and active run)))
+             (ps:chain el class-list (toggle "low" (and (< ms 30000) (>= ms 10000))))
+             (ps:chain el class-list (toggle "crit" (< ms 10000)))))
+         (defun tick ()
+           (let ((box (ps:chain document (get-element-by-id "chess-clocks"))))
+             (if (not box)
+                 (setf last-key nil (ps:@ st w) nil (ps:@ st b) nil (ps:@ st turn) "" (ps:@ st run) false)
+                 (let* ((sw (parse-int (or (ps:chain box (get-attribute "data-clock-w")) "0") 10))
+                        (sb (parse-int (or (ps:chain box (get-attribute "data-clock-b")) "0") 10))
+                        (turn (or (ps:chain box (get-attribute "data-clock-turn")) "white"))
+                        (run (= (ps:chain box (get-attribute "data-clock-run")) "1"))
+                        (stamp (or (ps:chain box (get-attribute "data-clock-stamp")) ""))
+                        (key (+ sw "|" sb "|" turn "|" (if run "1" "0") "|" stamp)))
+                   (unless (= key last-key)
+                     (setf last-key key base-w sw base-b sb synced-at (ps:chain -date (now))))
+                   (let* ((elapsed (if run (ps:chain -math (max 0 (- (ps:chain -date (now)) synced-at))) 0))
+                          (cw (if (and run (= turn "white")) (ps:chain -math (max 0 (- base-w elapsed))) base-w))
+                          (cb (if (and run (= turn "black")) (ps:chain -math (max 0 (- base-b elapsed))) base-b)))
+                     (setf (ps:@ st w) cw (ps:@ st b) cb (ps:@ st turn) turn (ps:@ st run) run)
+                     (incf (ps:@ st ticks))
+                     (paint-pill (ps:chain box (query-selector ".chess-clock-w")) cw (= turn "white") run)
+                     (paint-pill (ps:chain box (query-selector ".chess-clock-b")) cb (= turn "black") run)
+                     (when (and run (or (and (= turn "white") (<= cw 0)) (and (= turn "black") (<= cb 0)))
+                                (not (= poked-key key)))
+                       (setf poked-key key)
+                       (set-timeout (lambda () (when (ps:@ window chess-poll) (ps:chain window (chess-poll)))) 150)))))))
+         (tick)
+         (set-interval tick 100)))))
+  "Client-side smooth 100 ms countdown for chess clocks, written in Parenscript.")
 
 (defparameter *cs-page-body-js*
   (cs-ps
@@ -789,7 +870,8 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                                 (when tt (put (ps:@ ids table) tt))
                                 (set-timeout (if (ps:chain p (get "table")) arrive-link arrive) 400))
                               300))))
-           (setf (ps:@ window chess-link-for) link-for)
+           (setf (ps:@ window chess-link-for) link-for
+                 (ps:@ window chess-poll) poll)
            (setf (ps:@ window chess-show3d)
                  (lambda ()
                    (let ((c (ps:chain document (query-selector "#chess-3d-opts input[type=checkbox]"))))

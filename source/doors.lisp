@@ -48,6 +48,11 @@ indoor or outdoor."
   "The pieces' meshes by detail (public-18): (cs-piece-json DETAIL) written to the file, which
 the lab's files door serves; cs-write-piece-files in piece-files.lisp makes them in-house.")
 
+(defparameter *cs-print-file* "pieces-print.json"
+  "The pieces as closed solids for 3D printing, one file the lab's files door serves beside the
+piece meshes: each kind's height in mm, its vertices in whole microns and its triangles.
+cs-write-print-files in print-files.lisp makes it in-house; the page writes a kind's STL from it.")
+
 (defun cs-piece-data ()
   "The size heading's data-pieces: the fine and the coarse meshes' addresses, space-separated."
   (cs-amp (format nil "~{~a~^ ~}" (mapcar (lambda (f) (cs-sky-url (cdr f))) *cs-piece-files*))))
