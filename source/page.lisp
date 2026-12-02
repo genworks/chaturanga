@@ -7,8 +7,7 @@
 (defparameter *cs-btn* "padding:10px 16px;min-height:44px;font-size:15px;background:#2563eb;color:#fff;border-radius:8px;border:0;cursor:pointer;margin-right:8px"
   "The page's buttons: 44 px tall at least, a finger's width on a phone.")
 
-(defvar *cs-names*
-  (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t))
+(defvar *cs-names* (make-hash-table :test 'equal))
 (defvar *cs-name-keys* nil)   ; remembered visitor keys, newest first
 
 (defun cs-remember-name (key name)
@@ -22,7 +21,7 @@
                (remhash old *cs-names*)))
     t))
 
-(defun cs-holder-name (key) (and key (gethash key *cs-names*)))
+(defun cs-holder-name (key) (and key (cs-with-lock (gethash key *cs-names*))))
 
 (defparameter *cs-big-btn*
   "display:block;width:100%;max-width:420px;padding:18px 24px;font-size:22px;font-weight:bold;background:#2563eb;color:#fff;border:0;border-radius:10px;cursor:pointer")
@@ -100,6 +99,7 @@ then tables waiting for a second player, then finished games; at most *cs-games-
                          (t (< (- now (max moved looked)) *cs-games-idle-seconds*)))))
            (when (and fresh (or w b))
              (push (list :name name :white w :black b :kind kind :status status
+                         :resigned-by (the-object tbl resigned-by)
                          :moves moves :turn (the-object tbl turn) :moved moved
                          :open (cond ((and (null w) b) :white) ((and w (null b)) :black)))
                    rows))))
@@ -578,6 +578,7 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                  (ps:chain crypto (get-random-values a))
                  (dotimes (i 16) (setf k (+ k (aref c (rem (aref a i) 36))))))
                (ps:chain local-storage (set-item "chess-visitor" k)))
+             (when (ps:@ window chess-sync-act-key) (ps:chain window (chess-sync-act-key)))
              (let* ((p (ps:new (-u-r-l-search-params (ps:@ location search))))
                     (tt (or (ps:chain p (get "table")) (ps:chain local-storage (get-item "chess-table")) "")))
                (when tt (ps:chain local-storage (set-item "chess-table" tt)))

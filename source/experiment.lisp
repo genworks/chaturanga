@@ -14,7 +14,7 @@
 
 (defun cs-notify-exp ()
   "Push: each watching page runs its own experiment copy step, then its stream is told."
-  (dolist (pg (copy-list *cs-exp-watchers*))
+  (dolist (pg (cs-with-lock (copy-list *cs-exp-watchers*)))
     (unless (and (not (ignore-errors (the-object pg (clear-now?))))   ; an expired session's page goes too
                  (ignore-errors (the-object pg (sync-exp!)) (sheet-changed! pg) t))
       (cs-with-lock (setf *cs-exp-watchers* (remove pg *cs-exp-watchers*))))))
@@ -23,22 +23,6 @@
 (defun cs-strength-name (s) (string-capitalize (symbol-name s)))
 (defun cs-mean (xs) (if xs (/ (reduce #'+ xs) (length xs)) 0))
 (defun cs-pts (x) (format nil "~,1f" x))
-
-(defun cs-pos-key (p)
-  (list (coerce (the-object p placement) 'list) (the-object p side)
-        (sort (copy-list (the-object p castling)) #'string< :key #'symbol-name)
-        (the-object p ep)))
-
-(defun cs-insufficient-p (pl)
-  (let ((pieces (loop for i below 64
-                      for p = (svref pl i)
-                      when (and p (not (member p '(:wk :bk)))) collect (cons p i))))
-    (cond ((null pieces) t)
-          ((and (null (cdr pieces)) (member (cs-kind-char (car (first pieces))) '(#\N #\B))) t)
-          ((every (lambda (c) (char= (cs-kind-char (car c)) #\B)) pieces)
-           (null (cdr (remove-duplicates
-                       (mapcar (lambda (c) (mod (+ (cs-file (cdr c)) (cs-rank (cdr c))) 2)) pieces)))))
-          (t nil))))
 
 (defun cs-san (p m np)
   "Standard algebraic notation of move M made from position P, leading to NP."

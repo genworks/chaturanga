@@ -89,9 +89,32 @@
     (when (and (member p '(:wp :bp)) (= 2 (abs (- (cs-rank (second move)) (cs-rank (first move))))))
       (/ (+ (first move) (second move)) 2))))
 
+(defun cs-next-halfmove (placement move halfmove-clock)
+  (let ((p (svref placement (first move)))
+        (cap (or (svref placement (second move)) (eq (third move) :ep))))
+    (if (or cap (member p '(:wp :bp)))
+        0
+        (1+ halfmove-clock))))
+
+(defun cs-insufficient-p (pl)
+  (let ((pieces (loop for i below 64
+                      for p = (svref pl i)
+                      when (and p (not (member p '(:wk :bk)))) collect (cons p i))))
+    (cond ((null pieces) t)
+          ((and (null (cdr pieces)) (member (cs-kind-char (car (first pieces))) '(#\N #\B))) t)
+          ((every (lambda (c) (char= (cs-kind-char (car c)) #\B)) pieces)
+           (null (cdr (remove-duplicates
+                       (mapcar (lambda (c) (mod (+ (cs-file (cdr c)) (cs-rank (cdr c))) 2)) pieces)))))
+          (t nil))))
+
 (defun cs-move-text (m)
   (format nil "~a-~a~a" (cs-sq-name (first m)) (cs-sq-name (second m))
-          (if (eq (third m) :promo) "=Q" "")))
+          (case (third m)
+            ((:promo :promo-q) "=Q")
+            (:promo-r "=R")
+            (:promo-b "=B")
+            (:promo-n "=N")
+            (t ""))))
 ;;; ---------------- helpers for legality ----------------
 
 (defparameter *cs-dirs* '((1 0) (-1 0) (0 1) (0 -1) (1 1) (1 -1) (-1 1) (-1 -1)))

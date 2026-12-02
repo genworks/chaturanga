@@ -6,26 +6,20 @@
 
 ;;; ---------------- locks, threads, small helpers ----------------
 
-(defvar *cs-lock*
-  #+sbcl (sb-thread:make-mutex :name "chess")
-  #+ccl (ccl:make-lock "chess")
-  #-(or sbcl ccl) nil)
+(defvar *cs-lock* (bt:make-recursive-lock "chess"))
 
 (defmacro cs-with-lock (&body body)
-  #+sbcl `(sb-thread:with-recursive-lock (*cs-lock*) ,@body)
-  #+ccl `(ccl:with-lock-grabbed (*cs-lock*) ,@body)
-  #-(or sbcl ccl) `(progn ,@body))
+  `(bt:with-recursive-lock-held (*cs-lock*) ,@body))
 
 (defun cs-spawn (fn)
-  #+sbcl (sb-thread:make-thread fn :name "chess-engine")
-  #+ccl (ccl:process-run-function "chess-engine" fn)
-  #-(or sbcl ccl) (funcall fn))
+  (bt:make-thread fn :name "chess-engine"))
 
 (defun cs-esc (s)
   (with-output-to-string (o)
     (loop for c across (princ-to-string s)
           do (case c (#\& (write-string "&amp;" o)) (#\< (write-string "&lt;" o))
                (#\> (write-string "&gt;" o)) (#\" (write-string "&quot;" o))
+               (#\' (write-string "&#39;" o))
                (t (write-char c o))))))
 
 (defparameter *cs-strengths*
@@ -99,7 +93,20 @@
   :computed-slots
   ((position-now (the game current-position))
    (turn (the-object (the position-now) side))
-   (game-status (the-object (the position-now) status))
+   (resigned-by nil :settable)
+   (draw-agreed? nil :settable)
+   (draw-offer nil :settable)    ; :white or :black while a draw offer awaits the opponent
+   (undo-offer nil :settable)    ; :white or :black while an undo request awaits the opponent
+   (game-status
+    (let* ((pos (the position-now))
+           (st (the-object pos status)))
+      (cond ((the resigned-by) :resigned)
+            ((the draw-agreed?) :draw-agreed)
+            ((member st '(:checkmate :stalemate)) st)
+            ((cs-insufficient-p (the-object pos placement)) :draw-material)
+            ((>= (the-object pos halfmove-clock) 100) :draw-50-move)
+            ((>= (the game repetition-count) 3) :draw-repetition)
+            (t :playing))))
    (both-seated? (every (lambda (s) (the-object s holder)) (list-elements (the seats))))
    (waiting-for-opponent? (not (the both-seated?)))
    (generation 0 :settable)      ; bumped by New game, Undo, a leaving computer: discards a running search
@@ -113,6 +120,8 @@
   :functions
   ((computer-seat ()
      (find-if (lambda (s) (the-object s computer-strength)) (list-elements (the seats))))
+   (two-humans? ()
+     (and (the both-seated?) (null (the (computer-seat)))))
    (computer-to-move? ()
      (let ((c (the (computer-seat))))
        (and c (the both-seated?)
@@ -169,6 +178,8 @@
                               :test #'equal))
                     (strength (the-object (the (computer-seat)) computer-strength)))
                 (when mv
+                  (the (set-slot! :draw-offer nil))
+                  (the (set-slot! :undo-offer nil))
                   (the game (set-slot! :moves (append moves (list mv))))
                   (the (set-slot! :moved-at (get-universal-time)))
                   (the (set-slot! :think-info
@@ -199,7 +210,7 @@
      ;; push: run each watching page's own copy step, then tell its stream.
      ;; A page whose call signals an error, or whose session has expired, is dropped; one
      ;; dead page never stops the rest.
-     (dolist (pg (copy-list (the watchers)))
+     (dolist (pg (cs-with-lock (copy-list (the watchers))))
        (unless (and (not (ignore-errors (the-object pg (clear-now?))))
                     (ignore-errors (the-object pg (sync!)) (sheet-changed! pg) t))
          (cs-with-lock (the (set-slot! :watchers (remove pg (the watchers))))))))
@@ -212,6 +223,13 @@
        r))
    (new-game! () (prog1 (the (new-game-raw!)) (the (notify!))))
    (undo! () (prog1 (the (undo-raw!)) (the (notify!))))
+   (request-undo! (visitor) (prog1 (the (request-undo-raw! visitor)) (the (notify!))))
+   (accept-undo! (visitor) (prog1 (the (accept-undo-raw! visitor)) (the (notify!))))
+   (decline-undo! (visitor) (prog1 (the (decline-undo-raw! visitor)) (the (notify!))))
+   (resign! (visitor) (prog1 (the (resign-raw! visitor)) (the (notify!))))
+   (offer-draw! (visitor) (prog1 (the (offer-draw-raw! visitor)) (the (notify!))))
+   (accept-draw! (visitor) (prog1 (the (accept-draw-raw! visitor)) (the (notify!))))
+   (decline-draw! (visitor) (prog1 (the (decline-draw-raw! visitor)) (the (notify!))))
    (seat-computer! (color strength)
      (prog1 (the (seat-computer-raw! color strength)) (the (notify!))))
    (finish-think! (gen moves res)
@@ -280,7 +298,9 @@
                ((not (eq (the game-status) :playing)) :game-over)
                (t (let ((mv (find-if (lambda (m) (and (= (first m) from) (= (second m) to)))
                                      (the-object (the position-now) legal-moves))))
-                    (cond (mv (the game (set-slot! :moves (append (the game moves) (list mv))))
+                    (cond (mv (the (set-slot! :draw-offer nil))
+                              (the (set-slot! :undo-offer nil))
+                              (the game (set-slot! :moves (append (the game moves) (list mv))))
                               (the (set-slot! :moved-at (get-universal-time)))
                               (the (maybe-think!))
                               :ok)
@@ -289,6 +309,10 @@
      (cs-with-lock
        (the (set-slot! :generation (1+ (the generation))))
        (the (set-slot! :think-info nil))
+       (the (set-slot! :resigned-by nil))
+       (the (set-slot! :draw-agreed? nil))
+       (the (set-slot! :draw-offer nil))
+       (the (set-slot! :undo-offer nil))
        (the game (set-slot! :moves nil))
        (the (set-slot! :moved-at (get-universal-time)))
        (the (maybe-think!))
@@ -301,10 +325,79 @@
               (drop (if (and c (eq (the-object c color) (cs-other (the turn)))) 2 1)))
          (the (set-slot! :generation (1+ (the generation))))
          (the (set-slot! :think-info nil))
+         (the (set-slot! :resigned-by nil))
+         (the (set-slot! :draw-agreed? nil))
+         (the (set-slot! :draw-offer nil))
+         (the (set-slot! :undo-offer nil))
          (the game (set-slot! :moves (butlast (the game moves) (min drop n))))
          (the (set-slot! :moved-at (get-universal-time)))
          (the (maybe-think!))
          :ok)))
+   (request-undo-raw! (visitor)
+     (cs-with-lock
+       (let ((s (the (seat-of visitor))))
+         (cond ((null s) :watcher)
+               ((null (the game moves)) :nothing)
+               ((not (the (two-humans?))) (the (undo-raw!)))
+               ((not (eq (the game-status) :playing)) :game-over)
+               ((eq (the undo-offer) (cs-other (the-object s color))) (the (undo-raw!)))
+               (t (the (set-slot! :undo-offer (the-object s color))) :offered)))))
+   (accept-undo-raw! (visitor)
+     (cs-with-lock
+       (let ((s (the (seat-of visitor))))
+         (if (and s (eq (the game-status) :playing)
+                  (eq (the undo-offer) (cs-other (the-object s color))))
+             (the (undo-raw!))
+             :nothing))))
+   (decline-undo-raw! (visitor)
+     (cs-with-lock
+       (if (and (the (seat-of visitor)) (the undo-offer))
+           (progn (the (set-slot! :undo-offer nil)) :ok)
+           :nothing)))
+   (resign-raw! (visitor)
+     (cs-with-lock
+       (let ((s (the (seat-of visitor))))
+         (cond ((null s) :watcher)
+               ((not (the both-seated?)) :waiting)
+               ((not (eq (the game-status) :playing)) :game-over)
+               (t (the (set-slot! :generation (1+ (the generation))))
+                  (the (set-slot! :draw-offer nil))
+                  (the (set-slot! :undo-offer nil))
+                  (the (set-slot! :resigned-by (the-object s color)))
+                  (the (set-slot! :moved-at (get-universal-time)))
+                  :ok)))))
+   (offer-draw-raw! (visitor)
+     (cs-with-lock
+       (let ((s (the (seat-of visitor))))
+         (cond ((null s) :watcher)
+               ((not (the both-seated?)) :waiting)
+               ((not (eq (the game-status) :playing)) :game-over)
+               ((not (the (two-humans?))) :not-two-humans)
+               ((eq (the draw-offer) (cs-other (the-object s color)))
+                (the (set-slot! :generation (1+ (the generation))))
+                (the (set-slot! :draw-offer nil))
+                (the (set-slot! :undo-offer nil))
+                (the (set-slot! :draw-agreed? t))
+                (the (set-slot! :moved-at (get-universal-time)))
+                :agreed)
+               (t (the (set-slot! :draw-offer (the-object s color))) :offered)))))
+   (accept-draw-raw! (visitor)
+     (cs-with-lock
+       (let ((s (the (seat-of visitor))))
+         (if (and s (eq (the game-status) :playing)
+                  (eq (the draw-offer) (cs-other (the-object s color))))
+             (progn (the (set-slot! :generation (1+ (the generation))))
+                    (the (set-slot! :draw-offer nil))
+                    (the (set-slot! :undo-offer nil))
+                    (the (set-slot! :draw-agreed? t))
+                    (the (set-slot! :moved-at (get-universal-time)))
+                    :ok)
+             :nothing))))
+   (decline-draw-raw! (visitor)
+     (cs-with-lock
+       (if (and (the (seat-of visitor)) (the draw-offer))
+           (progn (the (set-slot! :draw-offer nil)) :ok)
+           :nothing)))
    (snapshot ()
      (let ((ss (list-elements (the seats))))
        (list (the game moves)
@@ -313,19 +406,41 @@
              (mapcar (lambda (s) (the-object s computer-strength)) ss)
              (the think-info)
              (the queued)
-             (and (the (computer-to-move?)) t)))))
+             (and (the (computer-to-move?)) t)
+             (the resigned-by)
+             (the draw-agreed?)
+             (the draw-offer)
+             (the undo-offer)))))
   :objects
   ((game :type 'chess-game)
    (seats :type 'chess-seat :sequence (:size 2)
           :color (if (zerop (the-child index)) :white :black))))
 
 ;;; The registry: one TABLE object per name, reachable from every visitor's page.
-(defvar *cs-tables*
-  (make-hash-table :test 'equal #+sbcl :synchronized #+sbcl t))
+(defvar *cs-tables* (make-hash-table :test 'equal))
 
 (defun cs-clean-name (n)
-  (let ((s (string-downcase (string-trim " " (or n "")))))
-    (if (zerop (length s)) "table-1" (subseq s 0 (min 40 (length s))))))
+  (let* ((raw (string-downcase (princ-to-string (or n ""))))
+         (clean (with-output-to-string (o)
+                  (let ((prev-dash nil))
+                    (loop for c across raw
+                          do (cond ((or (char<= #\a c #\z) (char<= #\0 c #\9))
+                                    (write-char c o)
+                                    (setf prev-dash nil))
+                                   ((and (char= c #\-) (not prev-dash))
+                                    (write-char #\- o)
+                                    (setf prev-dash t)))))))
+         (trimmed (string-trim "-" clean))
+         (capped (string-right-trim "-" (subseq trimmed 0 (min 40 (length trimmed))))))
+    (if (zerop (length capped)) "table-1" capped)))
+
+(defun cs-lookup-table (name)
+  (cs-with-lock (gethash name *cs-tables*)))
+
+(defun cs-fresh-table-name ()
+  (cs-with-lock
+    (loop for n = (cs-random-table-name)
+          unless (gethash n *cs-tables*) return n)))
 
 (defparameter *cs-max-tables* 500)
 (defparameter *cs-max-names* 5000)
@@ -358,16 +473,12 @@ ones until there is room for ROOM more under the cap."
     (setf *cs-last-prune* now)))
 
 (defun cs-find-table (name)
-  (flet ((body ()
-           (or (gethash name *cs-tables*)
-               (progn
-                 (cs-prune-tables 1)
-                 (let ((tbl (make-object 'chess-table :name name)))
-                   (the-object tbl (set-slot! :last-watched (get-universal-time)))
-                   (setf (gethash name *cs-tables*) tbl))))))
+  (cs-with-lock
     (when (> (- (get-universal-time) *cs-last-prune*) 60)
-      (cs-with-lock
-        #+sbcl (sb-ext:with-locked-hash-table (*cs-tables*) (cs-prune-tables 0))
-        #-sbcl (cs-prune-tables 0)))
-    #+sbcl (sb-ext:with-locked-hash-table (*cs-tables*) (body))
-    #-sbcl (body)))
+      (cs-prune-tables 0))
+    (or (gethash name *cs-tables*)
+        (progn
+          (cs-prune-tables 1)
+          (let ((tbl (make-object 'chess-table :name name)))
+            (the-object tbl (set-slot! :last-watched (get-universal-time)))
+            (setf (gethash name *cs-tables*) tbl))))))

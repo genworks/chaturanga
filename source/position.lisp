@@ -24,6 +24,7 @@
    (side :white)
    (castling (list :wk :wq :bk :bq))
    (ep nil)
+   (halfmove-clock 0)
    (via-move nil))
   :computed-slots
   ((foe-side (cs-other (the side)))
@@ -71,6 +72,7 @@
                                           :side (the foe-side)
                                           :castling (cs-next-castling (the castling) m)
                                           :ep (cs-next-ep (the placement) m)
+                                          :halfmove-clock (cs-next-halfmove (the placement) m (the halfmove-clock))
                                           :via-move m)))
    (status (cond ((the legal-moves) :playing)
                  ((the in-check?) :checkmate)
@@ -90,17 +92,28 @@
   :objects
   ((squares :type 'chess-square :sequence (:size 64) :cpos self :sqi (the-child index))))
 
+(defun cs-pos-key (p)
+  (list (coerce (the-object p placement) 'list) (the-object p side)
+        (sort (copy-list (the-object p castling)) #'string< :key #'symbol-name)
+        (the-object p ep)))
+
 ;;; ---------------- the game ----------------
 
 (define-object chess-game ()
   :computed-slots
   ((moves nil :settable)
-   (current-position
-    (let ((p (the opening-position)))
-      (dolist (m (the moves) p)
+   (positions
+    (let* ((p (the opening-position))
+           (hist (list p)))
+      (dolist (m (the moves) (nreverse hist))
         (setf p (or (find m (the-object p successors)
                           :key (lambda (s) (the-object s via-move)) :test #'equal)
-                    (error "Illegal move ~a" m))))))
+                    (error "Illegal move ~a" m)))
+        (push p hist))))
+   (current-position (car (last (the positions))))
+   (repetition-count
+    (let ((key (cs-pos-key (the current-position))))
+      (count key (the positions) :key #'cs-pos-key :test #'equal)))
    (move-texts (mapcar #'cs-move-text (the moves))))
   :objects
   ((opening-position :type 'chess-position)))
