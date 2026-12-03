@@ -4,6 +4,11 @@ Chess written in Gendl: two people in two browsers, or one against the
 computer, on a flat board, a 3D park board, or in a headset (WebXR).
 AGPL-3.0-or-later.
 
+The flat board's Classic pieces are adapted from the chess set by
+Colin M.L. Burnett (Wikimedia Commons) and are used under the 3-clause
+BSD license; his notice is in `source/flat-board.lisp`, beside the
+drawings.
+
 ## The code
 
 A cl-lite codebase.  The files in `source/`, in the order
