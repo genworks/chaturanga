@@ -175,9 +175,40 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 (defparameter *cs-layout-css*
   ":root{--sq:min(11.5vw,max(64px,calc((100vh - 150px)/8.4)))}
 @media (min-width:900px){:root{--sq:max(64px,min(calc((100vw - 420px)/8.6),calc((100vh - 150px)/8.4)))}.chess-wrap{max-width:max(64rem,calc(var(--sq)*8.6 + 360px)) !important}}
-.chess-g{display:block;width:var(--sq);height:var(--sq);margin:0 auto;overflow:visible}
+.chess-board-frame{display:inline-block;border:2px solid #7c5c3e;border-radius:6px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.16);line-height:0}
+.chess-board{border-collapse:collapse;border-spacing:0;touch-action:none;user-select:none;-webkit-user-select:none}
+.chess-board td[data-sq]{position:relative;width:var(--sq);height:var(--sq);padding:0;text-align:center;vertical-align:middle;line-height:1}
+.chess-coord{position:absolute;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(9px,calc(var(--sq)*.165),13px);font-weight:700;line-height:1;pointer-events:none;user-select:none;z-index:2}
+.chess-coord-r{top:2px;left:3px}
+.chess-coord-f{bottom:1px;right:3px}
+.chess-sq-l .chess-coord{color:#8c6239}
+.chess-sq-d .chess-coord{color:#f5e4c8}
+.chess-board td.chess-hl-sel::before{content:'';position:absolute;inset:0;background:rgba(246,232,76,.56);pointer-events:none;z-index:0}
+.chess-board td.chess-hl-move::after{content:'';position:absolute;left:50%;top:50%;width:28%;height:28%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(20,85,30,.42);pointer-events:none;z-index:2;transition:transform .1s}
+.chess-board td.chess-hl-move:hover::after{transform:translate(-50%,-50%) scale(1.18);background:rgba(20,85,30,.58)}
+.chess-board td.chess-hl-cap::after{content:'';position:absolute;inset:5%;border-radius:50%;box-sizing:border-box;border:max(4px,calc(var(--sq)*.08)) solid rgba(20,85,30,.48);pointer-events:none;z-index:2}
+.chess-board td.chess-hl-cap:hover::after{border-color:rgba(185,28,28,.65)}
+.chess-g{display:inline-flex;align-items:center;justify-content:center;width:var(--sq);height:var(--sq);font-size:calc(var(--sq)*.82);margin:0 auto;position:relative;z-index:1;line-height:1;pointer-events:none;overflow:visible}
+.chess-g .chess-u{display:none;font-size:1em;line-height:1;font-family:'DejaVu Sans','Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','FreeSerif',serif;font-variant-emoji:text;user-select:none}
+.chess-g.w .chess-u{color:#fffdf8;-webkit-text-stroke:.065em #181411;paint-order:stroke fill;filter:drop-shadow(0 1.5px 1.6px rgba(0,0,0,.35))}
+.chess-g.b .chess-u{color:#181411;-webkit-text-stroke:.035em rgba(255,248,236,.58);paint-order:stroke fill;filter:drop-shadow(0 1.2px 1.5px rgba(0,0,0,.32))}
+.chess-g .chess-c{display:block;width:88%;height:88%;overflow:visible}
+.chess-g.w .chess-c{filter:drop-shadow(0 1.5px 1.6px rgba(0,0,0,.28))}
+.chess-g.b .chess-c{filter:drop-shadow(0 0 .9px rgba(255,248,236,.52)) drop-shadow(0 1.5px 1.8px rgba(0,0,0,.34))}
+.chess-g .chess-h{display:none;width:100%;height:100%;overflow:visible}
+body.chess-flat-unicode .chess-g .chess-c{display:none}
+body.chess-flat-unicode .chess-g .chess-u{display:block}
+body.chess-flat-cad .chess-g .chess-c{display:none}
+body.chess-flat-cad .chess-g .chess-h{display:block}
 .chess-g.w{--pf:#fff;--po:#111;--pl:#111;--pw:.9px;--plw:.9px}
 .chess-g.b{--pf:#2b2b2b;--po:#111;--pl:#e8e8e8;--pw:.9px;--plw:.72px}
+.chess-flat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:calc(var(--sq)*8 + 4px);margin:0 0 8px}
+@media (max-width:899px){.chess-flat-bar{margin:0 auto 8px}#chess-2d-wrap{text-align:center}}
+.chess-flat-credit{font-size:11px;color:#6b7280;margin:-4px 0 8px;line-height:1.3}
+body.chess-flat-unicode .chess-flat-credit,body.chess-flat-cad .chess-flat-credit{display:none}
+.chess-flat-lbl{font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.05em}
+.chess-seg-sm button{min-height:36px;min-width:0;padding:0 11px;font-size:13px;font-weight:600;color:#374151}
+.chess-seg-sm button.on{background:#1f2937;color:#fff}
 #chess-bar{display:flex;align-items:center;gap:8px;padding:8px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;margin:8px 0;position:sticky;top:0;z-index:30}
 .chess-icon{width:44px;height:44px;border:1px solid #d1d5db;border-radius:10px;background:#fff;color:#374151;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:none}
 #chess-status{flex:1;min-width:0;line-height:1.3}
@@ -235,7 +266,7 @@ body.chess-menu-open #chess-scrim{display:block}
 .chess-captured{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:6px 0 10px;padding:6px 10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;font-size:13px;color:#374151}
 .chess-cap-side{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px}
 .chess-cap-lbl{font-weight:600;margin-right:4px;color:#4b5563}
-.chess-cap-side .chess-g{width:22px;height:22px;display:inline-block;margin:0}
+.chess-cap-side .chess-g{width:24px;height:24px;font-size:20px;display:inline-flex;margin:0}
 .chess-mat-diff{font-weight:700;color:#047857;margin-left:4px}
 .chess-pgn-box{margin-top:8px;border-top:1px solid #e5e7eb;padding-top:4px}
 .chess-pgn-box>summary{cursor:pointer;font-size:13px;font-weight:600;color:#374151;min-height:36px;display:flex;align-items:center}
@@ -246,12 +277,13 @@ body.chess-menu-open #chess-scrim{display:block}
 .chess-promo-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
 .chess-promo-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:1px solid #d1d5db;border-radius:10px;background:#f9fafb;cursor:pointer;font-size:13px;color:#111827;min-height:44px}
 .chess-promo-btn:hover{background:#eff6ff;border-color:#2563eb}
-.chess-promo-btn .chess-g{width:46px;height:46px}
+.chess-promo-btn .chess-g{width:48px;height:48px;font-size:40px}
 .chess-promo-cancel{padding:8px 16px;min-height:40px;border:1px solid #d1d5db;border-radius:8px;background:#fff;cursor:pointer;font-size:14px;color:#374151}
 .chess-under p{margin:4px 0}
 .chess-note{font-size:13px;color:#6b7280}
 body:not(.chess-at) .chess-at-table{display:none}
-body:not(.chess-3don) .chess-3d-only{display:none}"
+body:not(.chess-3don) .chess-3d-only{display:none}
+body.chess-3don .chess-flat-only{display:none}"
   "The page's layout (public-21): the bar, the board column and the menu, a drawer under 900 px.
 public-29: the board grows to fit the window, for everyone (the player's list, item 6: \"Board
 larger\"): --sq, the square's side, from the window's width and height together, never under
@@ -277,6 +309,21 @@ and the 3D view's height follow it, and the page widens to hold the board beside
        (defun press (b on)
          (ps:chain b class-list (toggle "on" on))
          (ps:chain b (set-attribute "aria-pressed" (if on "true" "false"))))
+       (defun valid-flat-style (v)
+         (if (or (= v "classic") (= v "unicode") (= v "cad")) v "classic"))
+       (defun stored-flat-style ()
+         (valid-flat-style
+          (or (ps:try (ps:chain local-storage (get-item "chess-flat-style")) (:catch (x) nil))
+              "classic")))
+       (defun apply-flat-style (v)
+         (let ((st (valid-flat-style v))
+               (cl (ps:@ document body class-list)))
+           (ps:chain cl (toggle "chess-flat-unicode" (= st "unicode")))
+           (ps:chain cl (toggle "chess-flat-classic" (= st "classic")))
+           (ps:chain cl (toggle "chess-flat-cad" (= st "cad")))
+           (ps:chain (qa "button[data-flat-style]")
+                     (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-flat-style")) st)))))))
+       (apply-flat-style (stored-flat-style))
        (ps:chain document
                  (add-event-listener
                   "click"
@@ -287,6 +334,7 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                               (sc (ps:chain el (closest "#chess-scrim")))
                               (pk (ps:chain el (closest "[data-pick-for]")))
                               (pc (ps:chain el (closest "[data-pick-check]")))
+                              (fs (ps:chain el (closest "[data-flat-style]")))
                               (hz (ps:chain el (closest "[data-xr-hz]")))
                               (rs (ps:chain el (closest "#chess-shape-reset"))))
                           (cond (mb (set-open (not (is-open))))
@@ -304,6 +352,9 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                                 (pc (let ((c (cb3d)) (want (= (ps:chain pc (get-attribute "data-pick-check")) "1")))
                                       (when (and c (not (= (ps:@ c checked) want)))
                                         (ps:chain c (click)))))
+                                (fs (let ((v (valid-flat-style (ps:chain fs (get-attribute "data-flat-style")))))
+                                      (ps:try (ps:chain local-storage (set-item "chess-flat-style" v)) (:catch (x) nil))
+                                      (apply-flat-style v)))
                                 (hz (let ((v (ps:chain hz (get-attribute "data-xr-hz"))))
                                       (ps:try (ps:chain local-storage (set-item "chess-xr-hz" v)) (:catch (x) nil))
                                       (when (and (ps:@ window chess3d) (ps:@ window chess3d set-xr-hz))
@@ -348,7 +399,8 @@ and the 3D view's height follow it, and the page widens to hold the board beside
                        (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-camera")) cam))))))
            (let ((hz (or (ps:try (ps:chain local-storage (get-item "chess-xr-hz")) (:catch (x) nil)) "auto")))
              (ps:chain (qa "button[data-xr-hz]")
-                       (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-xr-hz")) hz))))))))
+                       (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-xr-hz")) hz))))))
+           (apply-flat-style (stored-flat-style))))
        (sync)
        (set-interval sync 400)
        ;; Copy the table link: the table's own share link, as the waiting player's box gives it

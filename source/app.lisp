@@ -91,7 +91,7 @@
                                                 (cond ((null p) "")
                                                       ((eq (cs-color p) :white) "color:#fff;text-shadow:0 0 2px #000,0 0 3px #000;")
                                                       (t "color:#111;")))
-                                 (if p (str (cs-piece-svg p "width:34px;height:34px;display:block;margin:auto")) (str (string (code-char 160)))))))))))))))))))
+                                 (if p (str (cs-piece-svg p "width:34px;height:34px;font-size:28px;margin:auto")) (str (string (code-char 160)))))))))))))))))))
    (exp-log-html
     (let ((e (cs-current-experiment)))
       (the exp-log-seen)
@@ -208,6 +208,18 @@
         (:div :id "chess-layout"
           (:div :id "chess-main"
             (:p :id "chess-view-note" :style "display:none;color:#92400e;font-size:14px;margin:0 0 8px")
+            (:div :id "chess-flat-bar" :class "chess-flat-bar chess-at-table chess-flat-only" :role "region" :aria-label "Flat board pieces"
+              (:span :class "chess-flat-lbl" "Pieces")
+              (:div :class "chess-seg chess-seg-sm" :role "group" :aria-label "Piece style"
+                (dolist (st *cs-flat-styles*)
+                  (let ((on (string= (first st) *cs-flat-style-default*)))
+                    (htm (:button :type "button" :data-flat-style (first st)
+                                  :class (if on "on" "")
+                                  :aria-pressed (if on "true" "false")
+                                  (str (second st))))))))
+            ;; whose drawing the Classic pieces are, shown while they are the style on the board
+            (:p :id "chess-flat-credit" :class "chess-flat-credit chess-at-table chess-flat-only"
+                (str *cs-classic-credit*))
             (str (the play-section div))
             (str (the view3d-section div))
             (:div :id "chess-3d-wrap" (str (the view3d-card))
@@ -353,8 +365,9 @@
                                     (symbol-name (the table-control id))
                                     (the (gdl-ajax-call :function-key :arrive :quiet? t :form-controls key))
                                     (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t :form-controls key))))))
-        ;; public-27: the flat board's piece drawings, once, outside the board
+        ;; public-27: the flat board's piece drawings (CAD HLR, and the Classic set after Colin M.L. Burnett's), once, outside the board
         (str *cs-hlr-symbols*)
+        (str *cs-classic-symbols*)
         (:script (str *cs-board-js*))
         (:script (str *cs-3d-js*))
         (:script (str *cs-cue-js*))
@@ -513,59 +526,57 @@ standard set, which every page fetches from the files door."
                                 :onclick (the (gdl-ajax-call :function-key :play-move
                                                              :arguments (list (first m) (second m))
                                                              :form-controls (list (the act-key-control))))))))))
-        (:table :class "chess-board" :role "grid" :aria-label "Chess board"
-                :data-note note :data-side (if black? "black" "white")
-                :data-watcher (if (the (my-color)) "" "1")
-                :data-table (cs-esc (or (the my-table-name) ""))
-                :data-ply (format nil "~d" ep)
-                :data-live-ply (format nil "~d" lp)
-                :data-reviewing (if rev? "1" "")
-                :data-last (if last-mv (format nil "~d ~d" (first last-mv) (second last-mv)) "")
-                :data-check (if hot-king (format nil "~d" hot-king) "")
-                :data-checkers (format nil "~{~d~^ ~}" checkers)
-                :data-status (if (eq (the-object pos status) :checkmate) "mate" "")
-                :style "border-collapse:collapse;touch-action:none;user-select:none;-webkit-user-select:none;"
-          (dolist (r ranks)
-            (htm
-             (:tr :role "row"
-              (:td :aria-hidden "true" :style "width:max(14px,min(30px,calc(var(--sq)*.3)));font-size:clamp(12px,calc(var(--sq)*.2),22px);text-align:center;color:#666" (fmt "~d" (1+ r)))
-              (dolist (f files)
-                (let* ((i (+ (* r 8) f))
-                       (p (svref pl i))
-                       (dests (remove-duplicates (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves)))
-                       ;; public-28: the last move's two squares under an amber tint
-                       (base (let ((sq (if (oddp (+ f r)) "#f0d9b5" "#b58863")))
-                               (if (and last-mv (or (eql i (first last-mv)) (eql i (second last-mv))))
-                                   (format nil "linear-gradient(rgba(255,166,0,.38),rgba(255,166,0,.38)),~a" sq)
-                                   sq)))
-                       ;; the king in check: a red glow over its square (public-18b)
-                       (bg (if (eql i hot-king)
-                               (format nil "radial-gradient(ellipse at center,rgba(255,0,0,1) 0%,rgba(231,0,0,1) 25%,rgba(169,0,0,0) 89%,rgba(158,0,0,0) 100%),~a" base)
-                               base)))
-                  (htm
-                   (:td :role "gridcell"
-                        :tabindex (if (eql i default-focus-sq) "0" "-1")
-                        :aria-label (cs-square-aria-label i p)
-                        :data-sq (format nil "~d" i) :data-bg bg
-                        :data-p (if p "1" "")
-                        :data-k (if p (string (cs-kind-char p)) "")
-                        :data-c (cond ((null p) "") ((eq (cs-color p) :white) "w") (t "b"))
-                        :data-dests (format nil "~{~d~^ ~}" dests)
-                        :style (format nil "width:var(--sq);height:var(--sq);padding:0;text-align:center;vertical-align:middle;cursor:~a;background:~a;font-size:calc(var(--sq)*.72);line-height:calc(var(--sq)*.875);~a~a"
-                                       (if dests "grab" "pointer") bg
-                                       ;; a piece giving check: a thin red outline (public-18b)
-                                       (if (member i checkers) "box-shadow:inset 0 0 0 3px rgba(220,38,38,.9);" "")
-                                       (cond ((null p) "color:rgba(20,85,30,.55);")
-                                             ((eq (cs-color p) :white) "color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 0 3px #000;")
-                                             (t "color:#111;")))
-                        (if p
-                            (str (cs-piece-svg p))
-                            (str (string (code-char 160)))))))))))
-
-          (:tr :aria-hidden "true" (:td)
-               (dolist (f files)
-                 (htm (:td :style "text-align:center;color:#666;font-size:clamp(12px,calc(var(--sq)*.2),22px)"
-                           (str (string (code-char (+ 97 f))))))))))))
+        (:div :class "chess-board-frame"
+         (:table :class "chess-board" :role "grid" :aria-label "Chess board"
+                 :data-note note :data-side (if black? "black" "white")
+                 :data-watcher (if (the (my-color)) "" "1")
+                 :data-table (cs-esc (or (the my-table-name) ""))
+                 :data-ply (format nil "~d" ep)
+                 :data-live-ply (format nil "~d" lp)
+                 :data-reviewing (if rev? "1" "")
+                 :data-last (if last-mv (format nil "~d ~d" (first last-mv) (second last-mv)) "")
+                 :data-check (if hot-king (format nil "~d" hot-king) "")
+                 :data-checkers (format nil "~{~d~^ ~}" checkers)
+                 :data-status (if (eq (the-object pos status) :checkmate) "mate" "")
+           (let ((left-file (first files))
+                 (bottom-rank (car (last ranks))))
+             (dolist (r ranks)
+               (htm
+                (:tr :role "row"
+                 (dolist (f files)
+                   (let* ((i (+ (* r 8) f))
+                          (p (svref pl i))
+                          (light? (oddp (+ f r)))
+                          (dests (remove-duplicates (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves)))
+                          ;; public-28: the last move's two squares under an amber tint
+                          (base (let ((sq (if light? "#f0d9b5" "#b58863")))
+                                  (if (and last-mv (or (eql i (first last-mv)) (eql i (second last-mv))))
+                                      (format nil "linear-gradient(rgba(255,166,0,.38),rgba(255,166,0,.38)),~a" sq)
+                                      sq)))
+                          ;; the king in check: a red glow over its square (public-18b)
+                          (bg (if (eql i hot-king)
+                                  (format nil "radial-gradient(ellipse at center,rgba(255,0,0,1) 0%,rgba(231,0,0,1) 25%,rgba(169,0,0,0) 89%,rgba(158,0,0,0) 100%),~a" base)
+                                  base)))
+                     (htm
+                      (:td :role "gridcell"
+                           :class (if light? "chess-sq-l" "chess-sq-d")
+                           :tabindex (if (eql i default-focus-sq) "0" "-1")
+                           :aria-label (cs-square-aria-label i p)
+                           :data-sq (format nil "~d" i) :data-bg bg
+                           :data-p (if p "1" "")
+                           :data-k (if p (string (cs-kind-char p)) "")
+                           :data-c (cond ((null p) "") ((eq (cs-color p) :white) "w") (t "b"))
+                           :data-dests (format nil "~{~d~^ ~}" dests)
+                           :style (format nil "cursor:~a;background:~a;~a"
+                                          (if dests "grab" "pointer") bg
+                                          ;; a piece giving check: a thin red outline (public-18b)
+                                          (if (member i checkers) "box-shadow:inset 0 0 0 3px rgba(220,38,38,.9);" ""))
+                           (when (eql f left-file)
+                             (htm (:span :class "chess-coord chess-coord-r" :aria-hidden "true" (fmt "~d" (1+ r)))))
+                           (when (eql r bottom-rank)
+                             (htm (:span :class "chess-coord chess-coord-f" :aria-hidden "true" (str (string (code-char (+ 97 f)))))))
+                           (when p
+                             (str (cs-piece-svg p))))))))))))))))
    ;; public-21: the bar over the board -- the game's state, whose move, and the Check pill
    (status-html
     (if (not (the shared))

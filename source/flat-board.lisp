@@ -31,14 +31,160 @@
       (format nil "~a, ~a" (cs-sq-name sq) (cs-piece-name p))
       (format nil "~a, empty square" (cs-sq-name sq))))
 
+(defparameter *cs-flat-styles*
+  '(("classic" "Classic SVG")
+    ("unicode" "Unicode")
+    ("cad" "CAD HLR"))
+  "Selectable 2D flat-board piece styles (value, label).")
+
+(defparameter *cs-flat-style-default* "classic"
+  "Default flat-board piece style when no browser preference is stored.")
+
+(defparameter *cs-unicode-pieces*
+  '((#\K . "&#x265A;&#xFE0E;")
+    (#\Q . "&#x265B;&#xFE0E;")
+    (#\R . "&#x265C;&#xFE0E;")
+    (#\B . "&#x265D;&#xFE0E;")
+    (#\N . "&#x265E;&#xFE0E;")
+    (#\P . "&#x265F;&#xFE0E;"))
+  "Solid Unicode chess glyphs with U+FE0E Text Variation Selector so mobile and desktop browsers
+never substitute an emoji glyph (notably the black pawn).")
+
+;;; WHERE THE CLASSIC SET COMES FROM.  It is not original to this repository.  It is adapted
+;;; from the chess pieces drawn by Colin M.L. Burnett (Wikimedia Commons user Cburnett; the
+;;; files Chess_klt45.svg and its eleven siblings, 2006), the set many chess sites show as
+;;; "cburnett".  Of the 70 subpaths below, 18 are his number for number and 9 more differ
+;;; from his in a few numbers: the king's body and its centre lobe, the queen's crown and
+;;; base, the bishop's foot, the knight's head, parts of the rook.  Redrawn here: the pawn,
+;;; the bishop's body with its cleft, the knight's back, the inner detail lines, the colors.
+;;; He offers the originals under any one of: the GNU Free
+;;; Documentation License 1.2 or later, Creative Commons BY-SA 3.0, the 3-clause BSD license,
+;;; the GNU General Public License 2 or later.  GPL 2 or later sits with this file's own
+;;; AGPL-3.0-or-later; the BSD license asks for its notice to be kept.  Which of them this
+;;; project relies on is the project owner's decision.  Under every one of them the credit
+;;; stays: keep this comment with the symbols, and the line the page shows under the style
+;;; switch (*cs-classic-credit*).
+(defparameter *cs-classic-credit*
+  "Classic pieces after the set by Colin M.L. Burnett (Wikimedia Commons)."
+  "The credit the page shows while the Classic pieces are on the flat board.")
+
+(defparameter *cs-classic-symbols*
+  (concatenate
+   'string
+   "<svg xmlns='http://www.w3.org/2000/svg' width='0' height='0' style='position:absolute;width:0;height:0;overflow:hidden' aria-hidden='true' focusable='false'><defs>"
+   ;; White King
+   "<symbol id='cls-wK' viewBox='0 0 45 45'>"
+   "<path d='M22.5 11.6V6M19.8 8.3H25.2' fill='none' stroke='#181411' stroke-width='2.1' stroke-linecap='round'/>"
+   "<path d='M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "<path d='M12.5 37c5.5 3.5 14.5 3.5 20 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-2.5-7.5-12-10.5-16-4-3 6 6 10.5 6 10.5z' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "<path d='M12.5 30c5.5-3 14.5-3 20 0v7c-5.5 3.5-14.5 3.5-20 0z' fill='#f3ebdc' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M12.5 33.5c5.5-3 14.5-3 20 0M12.5 37c5.5-3 14.5-3 20 0' fill='none' stroke='#181411' stroke-width='1.35' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; Black King
+   "<symbol id='cls-bK' viewBox='0 0 45 45'>"
+   "<path d='M22.5 11.6V6M19.8 8.3H25.2' fill='none' stroke='#120f0d' stroke-width='2.2' stroke-linecap='round'/>"
+   "<path d='M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M12.5 37c5.5 3.5 14.5 3.5 20 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-2.5-7.5-12-10.5-16-4-3 6 6 10.5 6 10.5z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M22.5 24.5V27.5M12.5 30c5.5-3 14.5-3 20 0M12.5 33.5c5.5-3 14.5-3 20 0M12.5 37c5.5-3 14.5-3 20 0' fill='none' stroke='#ede4d3' stroke-width='1.35' stroke-linecap='round'/>"
+   "<path d='M32 29.5s8-3.9 5.6-9.1c-3.4-5.4-11.8-2.6-14.1 3.4M13 29.5s-8-3.9-5.6-9.1c3.4-5.4 11.8-2.6 14.1 3.4' fill='none' stroke='#ede4d3' stroke-width='1.15' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; White Queen
+   "<symbol id='cls-wQ' viewBox='0 0 45 45'>"
+   "<circle cx='6' cy='12' r='2.1' fill='#fffdf7' stroke='#181411' stroke-width='1.5'/>"
+   "<circle cx='14' cy='9' r='2.1' fill='#fffdf7' stroke='#181411' stroke-width='1.5'/>"
+   "<circle cx='22.5' cy='8' r='2.1' fill='#fffdf7' stroke='#181411' stroke-width='1.5'/>"
+   "<circle cx='31' cy='9' r='2.1' fill='#fffdf7' stroke='#181411' stroke-width='1.5'/>"
+   "<circle cx='39' cy='12' r='2.1' fill='#fffdf7' stroke='#181411' stroke-width='1.5'/>"
+   "<path d='M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5z' fill='#fffdf7' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z' fill='#f3ebdc' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0M10.8 36.6c6.5-1 16.9-1 23.4 0' fill='none' stroke='#181411' stroke-width='1.3' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; Black Queen
+   "<symbol id='cls-bQ' viewBox='0 0 45 45'>"
+   "<circle cx='6' cy='12' r='2.1' fill='#1e1a17' stroke='#120f0d' stroke-width='1.4'/>"
+   "<circle cx='14' cy='9' r='2.1' fill='#1e1a17' stroke='#120f0d' stroke-width='1.4'/>"
+   "<circle cx='22.5' cy='8' r='2.1' fill='#1e1a17' stroke='#120f0d' stroke-width='1.4'/>"
+   "<circle cx='31' cy='9' r='2.1' fill='#1e1a17' stroke='#120f0d' stroke-width='1.4'/>"
+   "<circle cx='39' cy='12' r='2.1' fill='#1e1a17' stroke='#120f0d' stroke-width='1.4'/>"
+   "<path d='M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M10 26.2c8-1.4 17-1.4 25 0M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0M10.8 36.8c6.5-1 16.9-1 23.4 0' fill='none' stroke='#ede4d3' stroke-width='1.3' stroke-linecap='round'/>"
+   "<circle cx='6' cy='11.8' r='.65' fill='#ede4d3'/><circle cx='14' cy='8.8' r='.65' fill='#ede4d3'/><circle cx='22.5' cy='7.8' r='.65' fill='#ede4d3'/><circle cx='31' cy='8.8' r='.65' fill='#ede4d3'/><circle cx='39' cy='11.8' r='.65' fill='#ede4d3'/>"
+   "</symbol>"
+   ;; White Rook
+   "<symbol id='cls-wR' viewBox='0 0 45 45'>"
+   "<path d='M9 39h27v-3H9z' fill='#f3ebdc' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "<path d='M12 36v-4h21v4z' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "<path d='M12 32l2-2.5h17l2 2.5z' fill='#f3ebdc' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M14 29.5v-13h17v13z' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "<path d='M14 16.5l-3-2.5h23l-3 2.5z' fill='#f3ebdc' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M11 14V9h4v2.4h5V9h5v2.4h5V9h4v5z' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "</symbol>"
+   ;; Black Rook
+   "<symbol id='cls-bR' viewBox='0 0 45 45'>"
+   "<path d='M9 39h27v-3H9zM12 36v-4h21v4zM12 32l2-2.5h17l2 2.5zM14 29.5v-13h17v13zM14 16.5l-3-2.5h23l-3 2.5zM11 14V9h4v2.4h5V9h5v2.4h5V9h4v5z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M11.6 35.8H33.4M13 32H32M14.6 29.5H30.4M14.6 16.5H30.4M11.8 14H33.2' fill='none' stroke='#ede4d3' stroke-width='1.3' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; White Bishop
+   "<symbol id='cls-wB' viewBox='0 0 45 45'>"
+   "<path d='M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z' fill='#f3ebdc' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M22.5 10.5c-10.5 4-10.5 13.5-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2 2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 3.7-1.3 5.3-5.8 3.8-9.7L24.8 21.8l-1.9-2 6.6-5.7c-1.7-1.7-4.1-2.8-7-3.6z' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linejoin='round'/>"
+   "<circle cx='22.5' cy='8.1' r='2.3' fill='#fffdf7' stroke='#181411' stroke-width='1.5'/>"
+   "<path d='M17.5 26h10M15.3 30h14.4' fill='none' stroke='#181411' stroke-width='1.4' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; Black Bishop
+   "<symbol id='cls-bB' viewBox='0 0 45 45'>"
+   "<path d='M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.35.49-2.32.47-3-.5 1.35-1.46 3-2 3-2z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<path d='M22.5 10.5c-10.5 4-10.5 13.5-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2 2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 3.7-1.3 5.3-5.8 3.8-9.7L24.8 21.8l-1.9-2 6.6-5.7c-1.7-1.7-4.1-2.8-7-3.6z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<circle cx='22.5' cy='8.1' r='2.3' fill='#1e1a17' stroke='#120f0d' stroke-width='1.4'/>"
+   "<path d='M17.5 26h10M15.4 30h14.2M12.5 36.2c3.5-.7 7.2-.2 10-1.4 2.8 1.2 6.5.7 10 1.4' fill='none' stroke='#ede4d3' stroke-width='1.35' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; White Knight
+   "<symbol id='cls-wN' viewBox='0 0 45 45'><g transform='translate(-1.5 0)'>"
+   "<path d='M22 10c10.5 1 16.2 7.5 15.8 26.5H15c0-8.2 9.8-6 8-18.5' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/>"
+   "<path d='M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.99-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.99 2.5-3c1 0 1 3 1 3' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/>"
+   "<path d='M12 39.2h27.5v-2.7H12z' fill='#f3ebdc' stroke='#181411' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<circle cx='9.3' cy='25.5' r='.75' fill='#181411'/>"
+   "<ellipse cx='14.6' cy='15.6' rx='.9' ry='1.7' transform='rotate(28 14.6 15.6)' fill='#181411'/>"
+   "<path d='M24.6 12.2c7 1.7 10.6 7.8 10.7 22.3' fill='none' stroke='#b9aa92' stroke-width='1.2' stroke-linecap='round'/>"
+   "</g></symbol>"
+   ;; Black Knight
+   "<symbol id='cls-bN' viewBox='0 0 45 45'><g transform='translate(-1.5 0)'>"
+   "<path d='M22 10c10.5 1 16.2 7.5 15.8 26.5H15c0-8.2 9.8-6 8-18.5' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/>"
+   "<path d='M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.04-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.99-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.99 2.5-3c1 0 1 3 1 3' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/>"
+   "<path d='M12 39.2h27.5v-2.7H12z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linejoin='round'/>"
+   "<circle cx='9.3' cy='25.5' r='.85' fill='#ede4d3'/>"
+   "<ellipse cx='14.6' cy='15.6' rx='.95' ry='1.75' transform='rotate(28 14.6 15.6)' fill='#ede4d3'/>"
+   "<path d='M23.5 18.2c.2 2.5-4.7 6.3-7.3 8.2M24.6 12.1c7.1 1.7 10.8 7.8 10.8 22.4M13.2 36.5h25.1' fill='none' stroke='#ede4d3' stroke-width='1.25' stroke-linecap='round'/>"
+   "</g></symbol>"
+   ;; White Pawn
+   "<symbol id='cls-wP' viewBox='0 0 45 45'>"
+   "<path d='M22.5 12c-2.5 0-4.5 2-4.5 4.5 0 1.3.55 2.45 1.42 3.27-2.22 1.15-3.72 3.38-3.72 5.98 0 2.02.98 3.82 2.5 4.95-3.4 1.35-6.7 5.2-6.7 8.5h22c0-3.3-3.3-7.15-6.7-8.5 1.52-1.13 2.5-2.93 2.5-4.95 0-2.6-1.5-4.83-3.72-5.98.87-.82 1.42-1.97 1.42-3.27 0-2.5-2-4.5-4.5-4.5z' fill='#fffdf7' stroke='#181411' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/>"
+   "<path d='M18.6 20.4c2.4.9 5.4.9 7.8 0M13.4 36.5h18.2' fill='none' stroke='#181411' stroke-width='1.3' stroke-linecap='round'/>"
+   "</symbol>"
+   ;; Black Pawn
+   "<symbol id='cls-bP' viewBox='0 0 45 45'>"
+   "<path d='M22.5 12c-2.5 0-4.5 2-4.5 4.5 0 1.3.55 2.45 1.42 3.27-2.22 1.15-3.72 3.38-3.72 5.98 0 2.02.98 3.82 2.5 4.95-3.4 1.35-6.7 5.2-6.7 8.5h22c0-3.3-3.3-7.15-6.7-8.5 1.52-1.13 2.5-2.93 2.5-4.95 0-2.6-1.5-4.83-3.72-5.98.87-.82 1.42-1.97 1.42-3.27 0-2.5-2-4.5-4.5-4.5z' fill='#1e1a17' stroke='#120f0d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/>"
+   "<path d='M18.6 20.4c2.4.9 5.4.9 7.8 0M13.8 36.5h17.4' fill='none' stroke='#ede4d3' stroke-width='1.3' stroke-linecap='round'/>"
+   "</symbol>"
+   "</defs></svg>")
+  "Twelve Staunton piece symbols (wK..bP) in a 45x45 coordinate box, adapted from Colin M.L.
+Burnett's set (see the comment above this form for what is his and under which licenses).")
+
+(defun cs-unicode-glyph (kind-char)
+  "HTML entity for KIND-CHAR's solid Unicode chess glyph plus U+FE0E text variation selector."
+  (or (cdr (assoc kind-char *cs-unicode-pieces*)) "&#x265F;&#xFE0E;"))
+
 (defun cs-piece-svg (p &optional style)
-  "Piece P drawn from *cs-hlr-symbols*: an inline <svg class='chess-g w|b'> holding a <use> of its
-kind's symbol, sized by .chess-g or STYLE; named for a screen reader as the glyph was read."
-  (let ((white (eq (cs-color p) :white)) (k (cs-kind-char p)))
-    (format nil "<svg class='chess-g ~a' viewBox='0 0 100 100' role='img' aria-label='~a ~a'~@[ style='~a'~]><use href='#hlr-~a'/></svg>"
-            (if white "w" "b") (if white "white" "black")
+  "Piece P for the 2D flat board: carries Unicode, Classic SVG, and CAD HLR layers inside a single
+.chess-g wrapper so switching piece styles in the browser is instantaneous with zero round-trips."
+  (let* ((white (eq (cs-color p) :white))
+         (c (if white "w" "b"))
+         (k (cs-kind-char p)))
+    (format nil "<span class='chess-g ~a' role='img' aria-label='~a ~a'~@[ style='~a'~]><span class='chess-u' aria-hidden='true'>~a</span><svg class='chess-c' viewBox='0 0 45 45' aria-hidden='true' focusable='false'><use href='#cls-~a~a'/></svg><svg class='chess-h' viewBox='0 0 100 100' aria-hidden='true' focusable='false'><use href='#hlr-~a'/></svg></span>"
+            c (if white "white" "black")
             (ecase k (#\K "king") (#\Q "queen") (#\R "rook") (#\B "bishop") (#\N "knight") (#\P "pawn"))
-            style k)))
+            style (cs-unicode-glyph k) c k k)))
 
 ;;; public-23: the page's own scripts are Parenscript, compiled once at load.
 (defvar *cs-ps-pretty* nil
@@ -57,8 +203,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
   (cs-ps
    '((lambda ()
        (let ((sel nil) (down nil) (focused-sq nil)
-             (dot (ps:chain -string (from-char-code 9679)))
-             (nb (ps:chain -string (from-char-code 160))))
+             (vs15 (ps:chain -string (from-char-code 65038))))
          (defun sq (i)
            (ps:chain document (query-selector (+ ".chess-board td[data-sq='" i "']"))))
          (defun dests (i)
@@ -71,10 +216,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
            (ps:chain document (query-selector-all ".chess-board td[data-sq]")
                      (for-each (lambda (td)
                                  (when (ps:chain td class-list (contains "chess-hl"))
-                                   (ps:chain td class-list (remove "chess-hl"))
-                                   (setf (ps:@ td style background) (ps:chain td (get-attribute "data-bg")))
-                                   (unless (ps:chain td (get-attribute "data-p"))
-                                     (setf (ps:@ td text-content) nb))))))
+                                   (ps:chain td class-list (remove "chess-hl" "chess-hl-sel" "chess-hl-move" "chess-hl-cap"))))))
            (setf sel nil))
          (defun live ()
            (unless (eql sel nil)
@@ -85,16 +227,15 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
            (clear)
            (setf sel i)
            (let ((e (sq i)))
-             (ps:chain e class-list (add "chess-hl"))
-             (setf (ps:@ e style background) "#f7ec6e"))
+             (ps:chain e class-list (add "chess-hl" "chess-hl-sel")))
            (ps:chain (dests i)
                      (for-each (lambda (tt)
                                  (let ((x (sq tt)))
                                    (when x
-                                     (ps:chain x class-list (add "chess-hl"))
-                                     (if (ps:chain x (get-attribute "data-p"))
-                                         (setf (ps:@ x style background) "#e9967a")
-                                         (setf (ps:@ x text-content) dot))))))))
+                                     (ps:chain x class-list (add "chess-hl"
+                                                                 (if (ps:chain x (get-attribute "data-p"))
+                                                                     "chess-hl-cap"
+                                                                     "chess-hl-move")))))))))
          ;; inline 4-piece promotion chooser shared by 2D and 3D boards
          (defun close-promo ()
            (let ((el (ps:chain document (get-element-by-id "chess-promo-picker"))))
@@ -107,8 +248,8 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                        (ttl (ps:chain document (create-element "div")))
                        (row (ps:chain document (create-element "div")))
                        (ccls (if (eql color "b") "b" "w"))
-                       (opts (array (array "q" "Q" "Queen") (array "r" "R" "Rook")
-                                    (array "b" "B" "Bishop") (array "n" "N" "Knight"))))
+                       (opts (array (array "q" "Q" "Queen" 9819) (array "r" "R" "Rook" 9820)
+                                    (array "b" "B" "Bishop" 9821) (array "n" "N" "Knight" 9822))))
                    (setf (ps:@ wrap id) "chess-promo-picker"
                          (ps:@ wrap class-name) "chess-promo-backdrop"
                          (ps:@ box class-name) "chess-promo-box"
@@ -121,11 +262,15 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                              (for-each
                               (lambda (o)
                                 (let ((btn (ps:chain document (create-element "button")))
-                                      (code (aref o 0)) (sym (aref o 1)) (lbl (aref o 2)))
+                                      (code (aref o 0)) (sym (aref o 1)) (lbl (aref o 2))
+                                      (ug (+ (ps:chain -string (from-char-code (aref o 3))) vs15)))
                                   (setf (ps:@ btn type) "button"
                                         (ps:@ btn class-name) "chess-promo-btn"
                                         (ps:@ btn inner-h-t-m-l)
-                                        (+ "<svg class='chess-g " ccls "' viewBox='0 0 100 100' aria-hidden='true'><use href='#hlr-" sym "'/></svg><span>" lbl "</span>"))
+                                        (+ "<span class='chess-g " ccls "' aria-hidden='true'><span class='chess-u'>" ug
+                                           "</span><svg class='chess-c' viewBox='0 0 45 45' focusable='false'><use href='#cls-" ccls sym
+                                           "'/></svg><svg class='chess-h' viewBox='0 0 100 100' focusable='false'><use href='#hlr-" sym
+                                           "'/></svg></span><span>" lbl "</span>"))
                                   (ps:chain btn (set-attribute "data-promo" code))
                                   (ps:chain btn (add-event-listener "click"
                                                                     (lambda (ev)
@@ -244,12 +389,10 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
              (when (and a z)
                (let ((g (ps:chain a (query-selector ".chess-g"))))
                  (when g
-                   (setf (ps:@ g style visibility) ""
-                         (ps:@ z text-content) "")
-                   (ps:chain z (append-child g))
-                   (setf (ps:@ z style color) (ps:@ a style color)
-                         (ps:@ z style text-shadow) (ps:@ a style text-shadow)
-                         (ps:@ a text-content) nb))))
+                   (let ((old (ps:chain z (query-selector ".chess-g"))))
+                     (when old (ps:chain old (remove))))
+                   (setf (ps:@ g style visibility) "")
+                   (ps:chain z (append-child g)))))
              (ps:chain document (query-selector-all ".chess-board td[data-dests]")
                        (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
              (let* ((tb (ps:chain document (query-selector "table.chess-board")))
@@ -339,10 +482,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                (setf (ps:@ h class-name) "chess-drag"
                                      (ps:@ h first-element-child style visibility) "")
                                (setf (ps:@ h style css-text)
-                                     (+ "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%) scale(1.15);font-size:"
-                                        (ps:@ (get-computed-style td) font-size)
-                                        ";color:" (ps:@ td style color)
-                                        ";text-shadow:" (ps:@ td style text-shadow)))
+                                     "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%) scale(1.15);")
                                (ps:chain document body (append-child h))
                                (setf (ps:@ down ghost) h
                                      (ps:@ g style visibility) "hidden"))))))
@@ -446,8 +586,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                (let ((p (center td)))
                  (setf (ps:@ h style css-text)
                        (+ "position:fixed;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);left:"
-                          (ps:@ p x) "px;top:" (ps:@ p y) "px;font-size:" fs
-                          ";color:" (ps:@ s color) ";text-shadow:" (ps:@ s shadow))))
+                          (ps:@ p x) "px;top:" (ps:@ p y) "px;")))
                (ps:chain document body (append-child h))
                (ps:chain copies (push h))
                h))
