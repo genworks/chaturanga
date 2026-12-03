@@ -997,10 +997,13 @@ standard set, which every page fetches from the files door."
                            (:button :type "button" :id "chess-review-live-btn" :class "chess-review-live-btn"
                                     :onclick (the (gdl-ajax-call :function-key :review-live))
                                     "Back to live")))))
+            ;; a short message from the board (the Check pill moved to the bar in public-21), over
+            ;; the board in both views, where a hand on the board does not cover it; two lines
+            ;; tall always (the layout's #chess-local-msg), so the castling hint does not shift
+            ;; the board under the finger
+            (:p :id "chess-local-msg" :role "status" :style "color:#b91c1c;margin:0")
             ;; the flat board; hidden while the 3D board is shown in its place (public-16)
-            (:div :id "chess-2d-wrap" (str (the board-html)))
-            ;; a short message from the board (the Check pill moved to the bar in public-21)
-            (:p :id "chess-local-msg" :style "color:#b91c1c;margin:0;min-height:1.2em")))
+            (:div :id "chess-2d-wrap" (str (the board-html)))))
         (with-lhtml-string ()
           (:p :style "color:#666" (the seen) "Start a new table, then send its link to a friend."))))
    )

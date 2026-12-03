@@ -243,7 +243,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
 (defparameter *cs-board-js*
   (cs-ps
    '((lambda ()
-       (let ((sel nil) (down nil) (focused-sq nil) (hinted false)
+       (let ((sel nil) (down nil) (focused-sq nil) (hinted false) (note-tx nil)
              (vs15 (ps:chain -string (from-char-code 65038))))
          (defun sq (i)
            (ps:chain document (query-selector (+ ".chess-board td[data-sq='" i "']"))))
@@ -265,32 +265,49 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
          (defun sq-name (i)
            (let ((n (parse-int i 10)))
              (+ (ps:chain "abcdefgh" (char-at (rem n 8))) (+ 1 (floor (/ n 8))))))
-         ;; the line under the board: a refusal in red, a hint (how to castle) in dark blue
-         (defun msg (tx hint)
+         ;; the line over the board: a refusal in red; in dark blue a hint (how to castle, gone
+         ;; with the selection it speaks of) or a note (what a castle did, there until the next press or the other side's move)
+         (defun msg (tx kind)
            (let ((m (ps:chain document (get-element-by-id "chess-local-msg"))))
              (when m
                (setf (ps:@ m text-content) (or tx "")
-                     (ps:@ m style color) (if hint "#1e3a8a" "#b91c1c")
-                     (ps:@ m style font-weight) (if hint "600" ""))))
-           (setf hinted (if (and hint tx) t false)))
+                     (ps:@ m style color) (if kind "#1e3a8a" "#b91c1c")
+                     (ps:@ m style font-weight) (if kind "600" ""))))
+           (setf hinted (if (and (eql kind "hint") tx) t false)
+                 note-tx (if (and (eql kind "note") tx) tx nil)))
          ;; how to castle, in words, while a king that may castle is selected (the 3D board calls
-         ;; this too); any other square, or none, takes the hint away
+         ;; this too); any other square, or none, takes the hint away.  It says that a tap on the
+         ;; rook castles, and how to move the rook instead, before either can surprise anyone
          (defun castle-hint (i)
            (let ((cs (castles i)))
              (if (> (ps:@ cs length) 0)
                  (msg (+ "To castle: tap "
                          (ps:chain cs (map (lambda (c) (sq-name (aref c 0)))) (join " or "))
-                         (if (> (ps:@ cs length) 1) ", or tap that side's rook." ", or tap the rook."))
-                      t)
+                         ;; kept to two lines on a phone: the line's place is two lines tall, so
+                         ;; the board does not shift under the finger when a king is picked
+                         (if (> (ps:@ cs length) 1)
+                             " or a rook. (To move a rook: tap the king again first.)"
+                             " or the rook. (To move the rook: tap the king again first.)"))
+                      "hint")
                  (when hinted (msg "")))))
          (setf (ps:@ window chess-castle-hint) castle-hint)
+         ;; what a castle did, said as it happens (the 3D board calls this too): nothing unless
+         ;; the king on f going to tt is one of its castling moves
+         (defun castle-note (f tt)
+           (ps:chain (castles f)
+                     (for-each (lambda (c)
+                                 (when (eql (aref c 0) (+ "" tt))
+                                   (msg (+ "Castled: king to " (sq-name tt) ", rook to "
+                                           (sq-name (/ (+ (parse-int f 10) (parse-int tt 10)) 2)) ".")
+                                        "note"))))))
+         (setf (ps:@ window chess-castle-note) castle-note)
          (defun clear ()
            (ps:chain document (query-selector-all ".chess-board td[data-sq]")
                      (for-each (lambda (td)
                                  (when (ps:chain td class-list (contains "chess-hl"))
                                    (ps:chain td class-list (remove "chess-hl" "chess-hl-sel" "chess-hl-move" "chess-hl-cap"
                                                                    "chess-hl-castle" "chess-hl-rook"))))))
-           (when hinted (msg ""))
+           (when (or hinted note-tx) (msg ""))
            (setf sel nil))
          (defun live ()
            (unless (eql sel nil)
@@ -500,6 +517,7 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                      (ps:chain vg (remove))
                      (setf cap t)))))
              (clear)
+             (when (eql kch "K") (castle-note f tt))
              (ps:chain document (query-selector-all ".chess-board td[data-dests]")
                        (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
              (let* ((tb (ps:chain document (query-selector "table.chess-board")))
@@ -736,8 +754,12 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                  (eql (parse-int (ps:@ now ply) 10) (ps:@ window chess-own-ply)))))
                    (setf last-seen now)
                    (stop-anim)
-                   ;; a new position takes a castling hint away with the selection it spoke of
-                   (when hinted (msg ""))
+                   ;; a new position takes a castling hint away with the selection it spoke of; a
+                   ;; note of a castle just played is written again, the page's answer having
+                   ;; brought the line back empty
+                   ;; brought the line back empty; the next position after that takes it away
+                   (cond (hinted (msg ""))
+                         (note-tx (if own (msg note-tx "note") (msg ""))))
                    ;; public-28d: every new position clears any stray drag copy
                    (sweep)
                    (when focused-sq (set-roving focused-sq))

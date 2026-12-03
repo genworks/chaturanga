@@ -174,7 +174,7 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 
 (defparameter *cs-layout-css*
   ":root{--sq:min(11.5vw,max(64px,calc((100vh - 150px)/8.4)))}
-@media (min-width:900px){:root{--sq:max(64px,min(calc((100vw - 420px)/8.6),calc((100vh - 150px)/8.4)))}.chess-wrap{max-width:max(64rem,calc(var(--sq)*8.6 + 360px)) !important}}
+@media (min-width:900px){:root{--sq:max(64px,min(calc((100vw - 420px)/8.6),calc((100vh - 200px)/8.4)))}.chess-wrap{max-width:max(64rem,calc(var(--sq)*8.6 + 360px)) !important}}
 .chess-board-frame{display:inline-block;border:2px solid #7c5c3e;border-radius:6px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.16);line-height:0}
 .chess-board{border-collapse:collapse;border-spacing:0;touch-action:none;user-select:none;-webkit-user-select:none}
 .chess-board td[data-sq]{position:relative;width:var(--sq);height:var(--sq);padding:0;text-align:center;vertical-align:middle;line-height:1}
@@ -184,13 +184,15 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 .chess-sq-l .chess-coord{color:#8c6239}
 .chess-sq-d .chess-coord{color:#f5e4c8}
 .chess-board td.chess-hl-sel::before{content:'';position:absolute;inset:0;background:rgba(246,232,76,.56);pointer-events:none;z-index:0}
-.chess-board td.chess-hl-move::after{content:'';position:absolute;left:50%;top:50%;width:28%;height:28%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(20,85,30,.42);pointer-events:none;z-index:2;transition:transform .1s}
-.chess-board td.chess-hl-move:hover::after{transform:translate(-50%,-50%) scale(1.18);background:rgba(20,85,30,.58)}
-.chess-board td.chess-hl-cap::after{content:'';position:absolute;inset:5%;border-radius:50%;box-sizing:border-box;border:max(4px,calc(var(--sq)*.08)) solid rgba(20,85,30,.48);pointer-events:none;z-index:2}
+.chess-board td.chess-hl-move::after{content:'';position:absolute;left:50%;top:50%;width:38%;height:38%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(20,85,30,.78);box-shadow:0 0 0 max(2px,calc(var(--sq)*.035)) rgba(255,255,255,.8);pointer-events:none;z-index:2;transition:transform .1s}
+.chess-board td.chess-hl-move:hover::after{transform:translate(-50%,-50%) scale(1.18);background:rgba(20,85,30,.9)}
+.chess-board td.chess-hl-cap::after{content:'';position:absolute;inset:4%;border-radius:50%;box-sizing:border-box;border:max(5px,calc(var(--sq)*.1)) solid rgba(20,85,30,.8);box-shadow:0 0 0 max(2px,calc(var(--sq)*.03)) rgba(255,255,255,.75);pointer-events:none;z-index:2}
 .chess-board td.chess-hl-cap:hover::after{border-color:rgba(185,28,28,.65)}
-.chess-board td.chess-hl-castle::after{content:'castle';position:absolute;inset:5%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:14%;border:max(3px,calc(var(--sq)*.06)) solid #1d4ed8;background:rgba(255,255,255,.86);color:#1e3a8a;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(12px,calc(var(--sq)*.2),20px);font-weight:700;line-height:1;pointer-events:none;z-index:2}
+.chess-board td.chess-hl-castle::after{content:'castle';position:absolute;inset:2%;letter-spacing:-.04em;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:14%;border:max(3px,calc(var(--sq)*.06)) solid #1d4ed8;background:rgba(255,255,255,.86);color:#1e3a8a;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(12px,calc(var(--sq)*.2),32px);font-weight:700;line-height:1;pointer-events:none;z-index:2}
 .chess-board td.chess-hl-rook::after{content:'';position:absolute;inset:2%;box-sizing:border-box;border-radius:14%;border:max(3px,calc(var(--sq)*.07)) dashed #1d4ed8;pointer-events:none;z-index:2}
-#chess-local-msg{font-size:max(16px,calc(var(--sq)*.3))}
+.chess-board td.chess-hl-rook::before{content:'castle';position:absolute;left:50%;top:3%;transform:translateX(-50%);padding:.1em .3em;border-radius:.3em;background:#1d4ed8;color:#fff;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(12px,calc(var(--sq)*.18),28px);font-weight:700;line-height:1.1;pointer-events:none;z-index:3}
+#chess-local-msg{font-size:max(16px,calc(var(--sq)*.26));line-height:1.25;min-height:2.5em;max-width:calc(var(--sq)*8 + 4px);box-sizing:border-box}
+@media (max-width:899px){#chess-local-msg{margin-left:auto !important;margin-right:auto !important}}
 .chess-g{display:inline-flex;align-items:center;justify-content:center;width:var(--sq);height:var(--sq);font-size:calc(var(--sq)*.82);margin:0 auto;position:relative;z-index:1;line-height:1;pointer-events:none;overflow:visible}
 .chess-board td[data-sq]>.chess-g{vertical-align:top}
 .chess-g .chess-u{display:none;font-size:1em;line-height:1;font-family:'DejaVu Sans','Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','FreeSerif',serif;font-variant-emoji:text;user-select:none}
@@ -297,7 +299,9 @@ body.chess-3don .chess-flat-only{display:none}"
 public-29: the board grows to fit the window, for everyone (the player's list, item 6: \"Board
 larger\"): --sq, the square's side, from the window's width and height together, never under
 today's 64 px where it was 64 px; the squares, the drawings, the slide and drag copies, the labels
-and the 3D view's height follow it, and the page widens to hold the board beside the menu.")
+and the 3D view's height follow it, and the page widens to hold the board beside the menu.
+On a wide window the height allows 200 px for what stands over the board (150 px until the board's
+line of words moved there, two lines tall), so the last rank stays on the first screen.")
 
 ;;; public-21: the menu, the bar and their buttons, in Parenscript.  Buttons with data-pick-for
 ;;; set the (hidden) menu they name and send its change, as a person choosing would; data-pick-

@@ -810,6 +810,10 @@
       (unwind-protect
            (progn
              (check "castle-none-at-the-start" (null (search "data-castle" start)))
+             ;; the line that says how to castle stands over the flat board, not under it
+             (let* ((ph (the-object pgw chaturanga::play-html))
+                    (m (search "id=\"chess-local-msg\"" ph)) (bd (search "id=\"chess-2d-wrap\"" ph)))
+               (check "castle-words-over-the-board" (and m bd (< m bd))))
              (check "castle-short-white-named"
                     (not (null (search "data-castle=\"6:7\"" (the-object pgw chaturanga::board-html)))))
              (check "castle-not-named-off-turn"
@@ -853,7 +857,17 @@
                 (search "To castle: tap " bjs) (search "chessCastleHint" bjs) t))
     (check "castle-3d-script" (and (search "data-castle" js3d) (search "chessCastleHint" js3d) t))
     (check "castle-styles"
-           (and (search ".chess-hl-castle::after{content:'castle'" css) (search ".chess-hl-rook::after" css) t))))
+           (and (search ".chess-hl-castle::after{content:'castle'" css) (search ".chess-hl-rook::after" css) t))
+    ;; a tap on the rook is announced on the rook's own square, and the castle is said in words
+    ;; as it happens, from either board
+    (check "castle-rook-labeled" (and (search ".chess-hl-rook::before{content:'castle'" css) t))
+    (check "castle-said-as-it-happens"
+           (and (search "Castled: king to " bjs) (search "chessCastleNote" bjs)
+                (search "chessCastleNote" js3d) t))
+    ;; an ordinary move's dot: 38% of the square and nearly opaque, for weak eyes
+    (check "move-dot-plain"
+           (and (search ".chess-hl-move::after{content:'';position:absolute;left:50%;top:50%;width:38%;height:38%" css)
+                (search "background:rgba(20,85,30,.78)" css) t))))
 
 (defun run-all ()
   (let ((*pass* 0) (*fail* 0) (*failures* nil)

@@ -673,6 +673,8 @@
    ;; the rook of a castling move as the target means that castling move
    (let ((cd (castle-by (info) f tt)))
      (when (>= cd 0) (setf tt cd)))
+   ;; a castle is said in words as it happens (the flat board's script holds the wording)
+   (when (ps:@ window chess-castle-note) (ps:chain window (chess-castle-note f tt)))
    (let ((b (find-mv-btn (+ f "-" tt))))
      (if b
          (go-btn b f tt)
