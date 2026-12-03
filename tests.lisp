@@ -678,7 +678,7 @@
                     (and (search "&#x265" g)
                          (search "&#xFE0E;" g))))
                 '(#\K #\Q #\R #\B #\N #\P)))
-  ;; Hand-designed Classic SVG set: all 12 symbols present, well-formed 45x45 viewBox
+  ;; The Classic set (after Colin M.L. Burnett's): all 12 symbols present, well-formed 45x45 viewBox
   (let ((cls chaturanga::*cs-classic-symbols*)
         (hlr chaturanga::*cs-hlr-symbols*)
         (ids '("cls-wK" "cls-wQ" "cls-wR" "cls-wB" "cls-wN" "cls-wP"
@@ -741,6 +741,11 @@
                          (search "data-flat-style=\"cad\"" body)
                          (search "id='cls-wK'" body)
                          (search "id='hlr-K'" body)))
+             ;; the Classic set is another's drawing: the page says whose
+             (check "flat-classic-credit-shown"
+                    (and (search "Colin M.L. Burnett" chaturanga::*cs-classic-credit*)
+                         (search "id=\"chess-flat-credit\"" body)
+                         (search chaturanga::*cs-classic-credit* body)))
              (check "flat-board-in-square-coords"
                     (and (search "chess-board-frame" bhtml)
                          (search "chess-coord chess-coord-r" bhtml)

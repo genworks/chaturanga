@@ -217,6 +217,9 @@
                                   :class (if on "on" "")
                                   :aria-pressed (if on "true" "false")
                                   (str (second st))))))))
+            ;; whose drawing the Classic pieces are, shown while they are the style on the board
+            (:p :id "chess-flat-credit" :class "chess-flat-credit chess-at-table chess-flat-only"
+                (str *cs-classic-credit*))
             (str (the play-section div))
             (str (the view3d-section div))
             (:div :id "chess-3d-wrap" (str (the view3d-card))
@@ -362,7 +365,7 @@
                                     (symbol-name (the table-control id))
                                     (the (gdl-ajax-call :function-key :arrive :quiet? t :form-controls key))
                                     (the (gdl-ajax-call :function-key :arrive-by-link :quiet? t :form-controls key))))))
-        ;; public-27: the flat board's piece drawings (CAD HLR and hand-designed Classic SVG), once, outside the board
+        ;; public-27: the flat board's piece drawings (CAD HLR, and the Classic set after Colin M.L. Burnett's), once, outside the board
         (str *cs-hlr-symbols*)
         (str *cs-classic-symbols*)
         (:script (str *cs-board-js*))

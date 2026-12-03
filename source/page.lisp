@@ -204,6 +204,8 @@ body.chess-flat-cad .chess-g .chess-h{display:block}
 .chess-g.b{--pf:#2b2b2b;--po:#111;--pl:#e8e8e8;--pw:.9px;--plw:.72px}
 .chess-flat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:calc(var(--sq)*8 + 4px);margin:0 0 8px}
 @media (max-width:899px){.chess-flat-bar{margin:0 auto 8px}#chess-2d-wrap{text-align:center}}
+.chess-flat-credit{font-size:11px;color:#6b7280;margin:-4px 0 8px;line-height:1.3}
+body.chess-flat-unicode .chess-flat-credit,body.chess-flat-cad .chess-flat-credit{display:none}
 .chess-flat-lbl{font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.05em}
 .chess-seg-sm button{min-height:36px;min-width:0;padding:0 11px;font-size:13px;font-weight:600;color:#374151}
 .chess-seg-sm button.on{background:#1f2937;color:#fff}

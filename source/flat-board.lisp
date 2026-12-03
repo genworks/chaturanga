@@ -50,6 +50,24 @@
   "Solid Unicode chess glyphs with U+FE0E Text Variation Selector so mobile and desktop browsers
 never substitute an emoji glyph (notably the black pawn).")
 
+;;; WHERE THE CLASSIC SET COMES FROM.  It is not original to this repository.  It is adapted
+;;; from the chess pieces drawn by Colin M.L. Burnett (Wikimedia Commons user Cburnett; the
+;;; files Chess_klt45.svg and its eleven siblings, 2006), the set many chess sites show as
+;;; "cburnett".  Of the 70 subpaths below, 18 are his number for number and 9 more differ
+;;; from his in a few numbers: the king's body and its centre lobe, the queen's crown and
+;;; base, the bishop's foot, the knight's head, parts of the rook.  Redrawn here: the pawn,
+;;; the bishop's body with its cleft, the knight's back, the inner detail lines, the colors.
+;;; He offers the originals under any one of: the GNU Free
+;;; Documentation License 1.2 or later, Creative Commons BY-SA 3.0, the 3-clause BSD license,
+;;; the GNU General Public License 2 or later.  GPL 2 or later sits with this file's own
+;;; AGPL-3.0-or-later; the BSD license asks for its notice to be kept.  Which of them this
+;;; project relies on is the project owner's decision.  Under every one of them the credit
+;;; stays: keep this comment with the symbols, and the line the page shows under the style
+;;; switch (*cs-classic-credit*).
+(defparameter *cs-classic-credit*
+  "Classic pieces after the set by Colin M.L. Burnett (Wikimedia Commons)."
+  "The credit the page shows while the Classic pieces are on the flat board.")
+
 (defparameter *cs-classic-symbols*
   (concatenate
    'string
@@ -150,7 +168,8 @@ never substitute an emoji glyph (notably the black pawn).")
    "<path d='M18.6 20.4c2.4.9 5.4.9 7.8 0M13.8 36.5h17.4' fill='none' stroke='#ede4d3' stroke-width='1.3' stroke-linecap='round'/>"
    "</symbol>"
    "</defs></svg>")
-  "Twelve hand-designed tournament Staunton SVG piece symbols (wK..bP) in a 45x45 coordinate box.")
+  "Twelve Staunton piece symbols (wK..bP) in a 45x45 coordinate box, adapted from Colin M.L.
+Burnett's set (see the comment above this form for what is his and under which licenses).")
 
 (defun cs-unicode-glyph (kind-char)
   "HTML entity for KIND-CHAR's solid Unicode chess glyph plus U+FE0E text variation selector."
