@@ -201,12 +201,17 @@ body.chess-flat-unicode .chess-g .chess-c{display:none}
 body.chess-flat-unicode .chess-g .chess-u{display:block}
 body.chess-flat-cad .chess-g .chess-c{display:none}
 body.chess-flat-cad .chess-g .chess-h{display:block}
+.chess-g .chess-s{display:none;width:100%;height:100%;overflow:visible}
+body.chess-flat-heads .chess-g .chess-c{display:none}
+body.chess-flat-heads .chess-g .chess-s{display:block}
+.chess-g.w{--hf:#f0ece3;--h1:#c2bcb0;--h2:#8f897d;--hh:#fff;--ho:#141414}
+.chess-g.b{--hf:#4b4743;--h1:#2a2826;--h2:#0e0d0d;--hh:#9a948a;--ho:#080808}
 .chess-g.w{--pf:#fff;--po:#111;--pl:#111;--pw:.9px;--plw:.9px}
 .chess-g.b{--pf:#2b2b2b;--po:#111;--pl:#e8e8e8;--pw:.9px;--plw:.72px}
 .chess-flat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:calc(var(--sq)*8 + 4px);margin:0 0 8px}
 @media (max-width:899px){.chess-flat-bar{margin:0 auto 8px}#chess-2d-wrap{text-align:center}}
 .chess-flat-credit{font-size:12px;color:#6b7280;margin:-4px 0 8px;line-height:1.3}
-body.chess-flat-unicode .chess-flat-credit,body.chess-flat-cad .chess-flat-credit{display:none}
+body.chess-flat-unicode .chess-flat-credit,body.chess-flat-cad .chess-flat-credit,body.chess-flat-heads .chess-flat-credit{display:none}
 .chess-flat-lbl{font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.05em}
 .chess-seg-sm button{min-height:36px;min-width:0;padding:0 11px;font-size:13px;font-weight:600;color:#374151}
 .chess-seg-sm button.on{background:#1f2937;color:#fff}
@@ -311,7 +316,7 @@ and the 3D view's height follow it, and the page widens to hold the board beside
          (ps:chain b class-list (toggle "on" on))
          (ps:chain b (set-attribute "aria-pressed" (if on "true" "false"))))
        (defun valid-flat-style (v)
-         (if (or (= v "classic") (= v "unicode") (= v "cad")) v "classic"))
+         (if (or (= v "classic") (= v "unicode") (= v "cad") (= v "heads")) v "classic"))
        (defun stored-flat-style ()
          (valid-flat-style
           (or (ps:try (ps:chain local-storage (get-item "chess-flat-style")) (:catch (x) nil))
@@ -322,6 +327,7 @@ and the 3D view's height follow it, and the page widens to hold the board beside
            (ps:chain cl (toggle "chess-flat-unicode" (= st "unicode")))
            (ps:chain cl (toggle "chess-flat-classic" (= st "classic")))
            (ps:chain cl (toggle "chess-flat-cad" (= st "cad")))
+           (ps:chain cl (toggle "chess-flat-heads" (= st "heads")))
            (ps:chain (qa "button[data-flat-style]")
                      (for-each (lambda (b) (press b (= (ps:chain b (get-attribute "data-flat-style")) st)))))))
        (apply-flat-style (stored-flat-style))

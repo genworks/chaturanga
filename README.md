@@ -68,8 +68,8 @@ product, never committed:
 The page loads the skies, the board and piece textures and the
 pieces' meshes from the deployment's files.  The skies come from
 genworks/sky-textures; the rest are kept outside this repository; `piece-files.lisp` writes the meshes from
-`solids.lisp`, and `hlr-pieces.lisp` draws the flat board's pieces
-from them.
+`solids.lisp`, and `hlr-pieces.lisp` and `heads-pieces.lisp` draw the
+flat board's CAD HLR and Heads pieces from them.
 
 ## CI
 

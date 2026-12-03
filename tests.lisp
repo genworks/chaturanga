@@ -666,9 +666,9 @@
            (search "data-shape=\"m\"" (the-object pg chaturanga::body)))))
 
 (defun test-flat-piece-styles ()
-  ;; 3 selectable styles with classic SVG as default
-  (check "flat-styles-three"
-         (equal (mapcar #'first chaturanga::*cs-flat-styles*) '("classic" "unicode" "cad")))
+  ;; 4 selectable styles with classic SVG as default
+  (check "flat-styles-four"
+         (equal (mapcar #'first chaturanga::*cs-flat-styles*) '("classic" "unicode" "cad" "heads")))
   (check "flat-style-default-classic"
          (string= chaturanga::*cs-flat-style-default* "classic"))
   ;; Unicode pieces carry U+FE0E Text Variation Selector to prevent emoji substitution
@@ -700,8 +700,22 @@
                   (search "</defs></svg>" cls))))
     (check "flat-hlr-all-6-preserved"
            (every (lambda (k) (search (format nil "id='hlr-~a'" k) hlr))
-                  '("K" "Q" "R" "B" "N" "P"))))
-  ;; cs-piece-svg emits all 3 switchable layers + accessible label for all 12 pieces
+                  '("K" "Q" "R" "B" "N" "P")))
+    ;; the Heads: six symbols, each with the clip it names, and the one blur they share; no
+    ;; double quote or backslash, since the text sits in a Lisp string and in the page as it is
+    (let ((hd chaturanga::*cs-heads-symbols*))
+      (check "flat-heads-all-6-symbols"
+             (and (every (lambda (k)
+                           (and (search (format nil "<symbol id='hd-~a' viewBox='0 0 100 100'>" k) hd)
+                                (search (format nil "<clipPath id='hd-c-~a'>" k) hd)
+                                (search (format nil "clip-path='url(#hd-c-~a)'" k) hd)))
+                         '("K" "Q" "R" "B" "N" "P"))
+                  (search "<filter id='hd-blur'" hd)
+                  (= 6 (loop with pos = 0 for hit = (search "<symbol " hd :start2 pos)
+                             while hit count t do (setf pos (1+ hit))))
+                  (not (find #\" hd))
+                  (search "</defs></svg>" hd)))))
+  ;; cs-piece-svg emits all 4 switchable layers + accessible label for all 12 pieces
   (check "flat-piece-svg-all-12-layers"
          (every (lambda (p)
                   (let* ((html (chaturanga::cs-piece-svg p))
@@ -712,19 +726,21 @@
                          (search "&#xFE0E;" html)
                          (search (format nil "href='#cls-~a~a'" c k) html)
                          (search (format nil "href='#hlr-~a'" k) html)
+                         (search (format nil "<svg class='chess-s' viewBox='0 0 100 100' aria-hidden='true' focusable='false'><use href='#hd-~a'/>" k) html)
                          (search "role='img'" html))))
                 '(:wk :wq :wr :wb :wn :wp :bk :bq :br :bb :bn :bp)))
   ;; Board JS promo picker carries all 3 layers + U+FE0E (65038); menu JS guards localStorage
   (let ((bjs chaturanga::*cs-board-js*)
         (mjs chaturanga::*cs-menu-js*))
     (check "flat-promo-all-styles-and-vs15"
-           (and (search "65038" bjs) (search "#cls-" bjs) (search "#hlr-" bjs)))
+           (and (search "65038" bjs) (search "#cls-" bjs) (search "#hlr-" bjs) (search "#hd-" bjs)))
     (check "flat-menu-js-localstorage-try"
            (and (search "chess-flat-style" mjs)
                 (or (search "try{" mjs) (search "try {" mjs))
                 (search "catch" mjs)
                 (search "chess-flat-classic" mjs)
-                (search "chess-flat-cad" mjs))))
+                (search "chess-flat-cad" mjs)
+                (search "chess-flat-heads" mjs))))
   ;; Rendered page & board-html: switcher bar, symbols, and flip-aware in-square coordinates
   (let* ((tname (format nil "test-flat-~d" (get-internal-real-time)))
          (tbl (chaturanga::cs-find-table tname))
@@ -739,8 +755,10 @@
                          (search "data-flat-style=\"unicode\"" body)
                          (search "data-flat-style=\"classic\"" body)
                          (search "data-flat-style=\"cad\"" body)
+                         (search "data-flat-style=\"heads\"" body)
                          (search "id='cls-wK'" body)
-                         (search "id='hlr-K'" body)))
+                         (search "id='hlr-K'" body)
+                         (search "id='hd-K'" body)))
              ;; the Classic set is another's drawing: the page says whose
              (check "flat-classic-credit-shown"
                     (and (search "Colin M.L. Burnett" chaturanga::*cs-classic-credit*)
