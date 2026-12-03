@@ -353,6 +353,10 @@
   (let ((js3d chaturanga::*cs-3d-js*)
         (jcue chaturanga::*cs-cue-js*)
         (jmenu chaturanga::*cs-menu-js*))
+    ;; a Black piece's drag in the 3D pane is read in the board's frame, not the turned piece's
+    (check "black-3d-drag-turned-back"
+           (and (search "sg = e.c === 'b' ? -1 : 1" js3d) (search "press.x + sg * tt.x" js3d)
+                (search "press.y + sg * tt.y" js3d) (search "press.x + sg * p.x" js3d) t))
     (check "ps-3d-update-target-frame-rate" (not (null (search "updateTargetFrameRate" js3d))))
     (check "ps-3d-supported-frame-rates" (not (null (search "supportedFrameRates" js3d))))
     (check "ps-3d-hand-tracking" (not (null (search "hand-tracking" js3d))))
