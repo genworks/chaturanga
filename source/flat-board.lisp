@@ -57,13 +57,43 @@ never substitute an emoji glyph (notably the black pawn).")
 ;;; from his in a few numbers: the king's body and its centre lobe, the queen's crown and
 ;;; base, the bishop's foot, the knight's head, parts of the rook.  Redrawn here: the pawn,
 ;;; the bishop's body with its cleft, the knight's back, the inner detail lines, the colors.
-;;; He offers the originals under any one of: the GNU Free
-;;; Documentation License 1.2 or later, Creative Commons BY-SA 3.0, the 3-clause BSD license,
-;;; the GNU General Public License 2 or later.  GPL 2 or later sits with this file's own
-;;; AGPL-3.0-or-later; the BSD license asks for its notice to be kept.  Which of them this
-;;; project relies on is the project owner's decision.  Under every one of them the credit
-;;; stays: keep this comment with the symbols, and the line the page shows under the style
-;;; switch (*cs-classic-credit*).
+;;; On each of the twelve file pages he writes "I, the copyright holder of this work, hereby
+;;; publish it under the following licenses" and "You may select the license of your choice":
+;;; the GNU Free Documentation License 1.2 or later, Creative Commons BY-SA 3.0, the BSD
+;;; license, the GNU General Public License 2 or later.
+;;;
+;;; THIS PROJECT USES HIS DRAWINGS UNDER THE 3-CLAUSE BSD LICENSE.  The notice below is that
+;;; license as his file pages give it, word for word (read 2026-12-03 from
+;;; https://commons.wikimedia.org/wiki/File:Chess_klt45.svg; the eleven siblings carry the
+;;; same license tags).  Its copyright line names "The author" and no year; the pages name the
+;;; author as Commons user Cburnett and date the files 2006-12-27.  The notice covers his
+;;; drawings and what is adapted from them here; the rest of this file is under the
+;;; repository's own license.  Keep the notice with the symbols, and keep the line the page
+;;; shows under the style switch (*cs-classic-credit*).
+;;;
+;;;   Copyright © The author
+;;;
+;;;   Redistribution and use in source and binary forms, with or without modification, are
+;;;   permitted provided that the following conditions are met:
+;;;
+;;;   1. Redistributions of source code must retain the above copyright notice, this list of
+;;;      conditions and the following disclaimer.
+;;;   2. Redistributions in binary form must reproduce the above copyright notice, this list
+;;;      of conditions and the following disclaimer in the documentation and/or other
+;;;      materials provided with the distribution.
+;;;   3. Neither the name of The author nor the names of its contributors may be used to
+;;;      endorse or promote products derived from this software without specific prior
+;;;      written permission.
+;;;
+;;;   This software is provided by The author and contributors "as is" and any express or
+;;;   implied warranties, including, but not limited to, the implied warranties of
+;;;   merchantability and fitness for a particular purpose are disclaimed. In no event shall
+;;;   The author and contributors be liable for any direct, indirect, incidental, special,
+;;;   exemplary, or consequential damages (including, but not limited to, procurement of
+;;;   substitute goods or services; loss of use, data, or profits; or business interruption)
+;;;   however caused and on any theory of liability, whether in contract, strict liability,
+;;;   or tort (including negligence or otherwise) arising in any way out of the use of this
+;;;   software, even if advised of the possibility of such damage.
 (defparameter *cs-classic-credit*
   "Classic pieces after the set by Colin M.L. Burnett (Wikimedia Commons)."
   "The credit the page shows while the Classic pieces are on the flat board.")
