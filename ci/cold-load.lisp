@@ -22,7 +22,10 @@
 ;;;;   4. the deployable single file made by build/handover.lisp and put through the
 ;;;;      lab's admission checks (admit.lisp: no in-package form, no foreign
 ;;;;      definitions, and a cold compile in a fresh package with no warnings), here
-;;;;      against the real prompt-lab:web-app rather than cold-ccl.lisp's stand-in.
+;;;;      against the real prompt-lab:web-app rather than cold-ccl.lisp's stand-in;
+;;;;   5. with CHATURANGA_TESTS set, the tests (tests.lisp, chaturanga-tests:run-all):
+;;;;      any test that fails, or none run, fails the job.  The pipeline sets it, so
+;;;;      its cold-load job is the gate a deploy waits for.
 ;;;;
 ;;;; With CREATE_ASD set, step 2 first runs (gdl:cl-lite DIR :create-asd-file? t), which
 ;;;; (re)writes chaturanga.asd from the .sexp files (the only way the .asd is ever made),
@@ -137,6 +140,18 @@
            (unless (and (getf r :admitted) (null (getf r :warnings)))
              (error "not admitted cleanly: ~s" r))
            t)))
+
+;;; 5. The tests, when asked for (the pipeline asks; a quick local cold load need not).
+(when (uiop:getenv "CHATURANGA_TESTS")
+  (step! "the tests (tests.lisp)"
+         (lambda ()
+           (load (merge-pathnames "tests.lisp" *chaturanga-dir*))
+           (let* ((r (uiop:symbol-call :chaturanga-tests :run-all))
+                  (failed (getf r :failed)) (total (getf r :total)))
+             (format t "~&      ~d of ~d passed~%" (getf r :passed) total)
+             (when (or (not (eql failed 0)) (not (and (integerp total) (plusp total))))
+               (error "~a of ~a failed:~{~%        ~s~}" failed total (getf r :failures)))
+             t))))
 
 (format t "~&~:[Every step passed.~;~:*~d step~:p failed.~]~%" (and *failures* (length *failures*)))
 (finish-output)
