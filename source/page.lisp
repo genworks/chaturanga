@@ -178,7 +178,7 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 .chess-board-frame{display:inline-block;border:2px solid #7c5c3e;border-radius:6px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.16);line-height:0}
 .chess-board{border-collapse:collapse;border-spacing:0;touch-action:none;user-select:none;-webkit-user-select:none}
 .chess-board td[data-sq]{position:relative;width:var(--sq);height:var(--sq);padding:0;text-align:center;vertical-align:middle;line-height:1}
-.chess-coord{position:absolute;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(9px,calc(var(--sq)*.165),13px);font-weight:700;line-height:1;pointer-events:none;user-select:none;z-index:2}
+.chess-coord{position:absolute;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(12px,calc(var(--sq)*.165),13px);font-weight:700;line-height:1;pointer-events:none;user-select:none;z-index:2}
 .chess-coord-r{top:2px;left:3px}
 .chess-coord-f{bottom:1px;right:3px}
 .chess-sq-l .chess-coord{color:#8c6239}
@@ -205,7 +205,7 @@ body.chess-flat-cad .chess-g .chess-h{display:block}
 .chess-g.b{--pf:#2b2b2b;--po:#111;--pl:#e8e8e8;--pw:.9px;--plw:.72px}
 .chess-flat-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;max-width:calc(var(--sq)*8 + 4px);margin:0 0 8px}
 @media (max-width:899px){.chess-flat-bar{margin:0 auto 8px}#chess-2d-wrap{text-align:center}}
-.chess-flat-credit{font-size:11px;color:#6b7280;margin:-4px 0 8px;line-height:1.3}
+.chess-flat-credit{font-size:12px;color:#6b7280;margin:-4px 0 8px;line-height:1.3}
 body.chess-flat-unicode .chess-flat-credit,body.chess-flat-cad .chess-flat-credit{display:none}
 .chess-flat-lbl{font-size:12px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.05em}
 .chess-seg-sm button{min-height:36px;min-width:0;padding:0 11px;font-size:13px;font-weight:600;color:#374151}
