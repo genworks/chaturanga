@@ -189,6 +189,7 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 .chess-board td.chess-hl-cap::after{content:'';position:absolute;inset:5%;border-radius:50%;box-sizing:border-box;border:max(4px,calc(var(--sq)*.08)) solid rgba(20,85,30,.48);pointer-events:none;z-index:2}
 .chess-board td.chess-hl-cap:hover::after{border-color:rgba(185,28,28,.65)}
 .chess-g{display:inline-flex;align-items:center;justify-content:center;width:var(--sq);height:var(--sq);font-size:calc(var(--sq)*.82);margin:0 auto;position:relative;z-index:1;line-height:1;pointer-events:none;overflow:visible}
+.chess-board td[data-sq]>.chess-g{vertical-align:top}
 .chess-g .chess-u{display:none;font-size:1em;line-height:1;font-family:'DejaVu Sans','Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','FreeSerif',serif;font-variant-emoji:text;user-select:none}
 .chess-g.w .chess-u{color:#fffdf8;-webkit-text-stroke:.065em #181411;paint-order:stroke fill;filter:drop-shadow(0 1.5px 1.6px rgba(0,0,0,.35))}
 .chess-g.b .chess-u{color:#181411;-webkit-text-stroke:.035em rgba(255,248,236,.58);paint-order:stroke fill;filter:drop-shadow(0 1.2px 1.5px rgba(0,0,0,.32))}
