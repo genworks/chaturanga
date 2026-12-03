@@ -4,6 +4,11 @@ Chess written in Gendl: two people in two browsers, or one against the
 computer, on a flat board, a 3D park board, or in a headset (WebXR).
 AGPL-3.0-or-later.
 
+The flat board's Classic pieces are adapted from the chess set by
+Colin M.L. Burnett (Wikimedia Commons) and are used under the 3-clause
+BSD license; his notice is in `source/flat-board.lisp`, beside the
+drawings.
+
 ## The code
 
 A cl-lite codebase.  The files in `source/`, in the order
@@ -63,8 +68,8 @@ product, never committed:
 The page loads the skies, the board and piece textures and the
 pieces' meshes from the deployment's files.  The skies come from
 genworks/sky-textures; the rest are kept outside this repository; `piece-files.lisp` writes the meshes from
-`solids.lisp`, and `hlr-pieces.lisp` draws the flat board's pieces
-from them.
+`solids.lisp`, and `hlr-pieces.lisp` and `heads-pieces.lisp` draw the
+flat board's CAD HLR and Heads pieces from them.
 
 ## CI
 

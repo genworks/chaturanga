@@ -665,6 +665,120 @@
     (check "shape-page-sliders-follow"
            (search "data-shape=\"m\"" (the-object pg chaturanga::body)))))
 
+(defun test-flat-piece-styles ()
+  ;; 4 selectable styles with classic SVG as default
+  (check "flat-styles-four"
+         (equal (mapcar #'first chaturanga::*cs-flat-styles*) '("classic" "unicode" "cad" "heads")))
+  (check "flat-style-default-classic"
+         (string= chaturanga::*cs-flat-style-default* "classic"))
+  ;; Unicode pieces carry U+FE0E Text Variation Selector to prevent emoji substitution
+  (check "flat-unicode-all-6-with-fe0e"
+         (every (lambda (k)
+                  (let ((g (chaturanga::cs-unicode-glyph k)))
+                    (and (search "&#x265" g)
+                         (search "&#xFE0E;" g))))
+                '(#\K #\Q #\R #\B #\N #\P)))
+  ;; The Classic set (after Colin M.L. Burnett's): all 12 symbols present, well-formed 45x45 viewBox
+  (let ((cls chaturanga::*cs-classic-symbols*)
+        (hlr chaturanga::*cs-hlr-symbols*)
+        (ids '("cls-wK" "cls-wQ" "cls-wR" "cls-wB" "cls-wN" "cls-wP"
+               "cls-bK" "cls-bQ" "cls-bR" "cls-bB" "cls-bN" "cls-bP")))
+    (check "flat-classic-all-12-symbols"
+           (every (lambda (id)
+                    (search (format nil "<symbol id='~a' viewBox='0 0 45 45'>" id) cls))
+                  ids))
+    (flet ((count-sub (sub str)
+             (loop with pos = 0 with n = 0
+                   for hit = (search sub str :start2 pos)
+                   while hit do (incf n) (setf pos (+ hit (length sub)))
+                   finally (return n))))
+      (check "flat-classic-12-open-close-symbols"
+             (and (= (count-sub "<symbol " cls) 12)
+                  (= (count-sub "</symbol>" cls) 12)
+                  (>= (count-sub "<path " cls) 24)
+                  (search "<svg " cls)
+                  (search "</defs></svg>" cls))))
+    (check "flat-hlr-all-6-preserved"
+           (every (lambda (k) (search (format nil "id='hlr-~a'" k) hlr))
+                  '("K" "Q" "R" "B" "N" "P")))
+    ;; the Heads: six symbols, each with the clip it names, and the one blur they share; no
+    ;; double quote or backslash, since the text sits in a Lisp string and in the page as it is
+    (let ((hd chaturanga::*cs-heads-symbols*))
+      (check "flat-heads-all-6-symbols"
+             (and (every (lambda (k)
+                           (and (search (format nil "<symbol id='hd-~a' viewBox='0 0 100 100'>" k) hd)
+                                (search (format nil "<clipPath id='hd-c-~a'>" k) hd)
+                                (search (format nil "clip-path='url(#hd-c-~a)'" k) hd)))
+                         '("K" "Q" "R" "B" "N" "P"))
+                  (search "<filter id='hd-blur'" hd)
+                  (= 6 (loop with pos = 0 for hit = (search "<symbol " hd :start2 pos)
+                             while hit count t do (setf pos (1+ hit))))
+                  (not (find #\" hd))
+                  (search "</defs></svg>" hd)))))
+  ;; cs-piece-svg emits all 4 switchable layers + accessible label for all 12 pieces
+  (check "flat-piece-svg-all-12-layers"
+         (every (lambda (p)
+                  (let* ((html (chaturanga::cs-piece-svg p))
+                         (c (if (eq (chaturanga::cs-color p) :white) "w" "b"))
+                         (k (chaturanga::cs-kind-char p)))
+                    (and (search (format nil "class='chess-g ~a'" c) html)
+                         (search "class='chess-u'" html)
+                         (search "&#xFE0E;" html)
+                         (search (format nil "href='#cls-~a~a'" c k) html)
+                         (search (format nil "href='#hlr-~a'" k) html)
+                         (search (format nil "<svg class='chess-s' viewBox='0 0 100 100' aria-hidden='true' focusable='false'><use href='#hd-~a'/>" k) html)
+                         (search "role='img'" html))))
+                '(:wk :wq :wr :wb :wn :wp :bk :bq :br :bb :bn :bp)))
+  ;; Board JS promo picker carries all 3 layers + U+FE0E (65038); menu JS guards localStorage
+  (let ((bjs chaturanga::*cs-board-js*)
+        (mjs chaturanga::*cs-menu-js*))
+    (check "flat-promo-all-styles-and-vs15"
+           (and (search "65038" bjs) (search "#cls-" bjs) (search "#hlr-" bjs) (search "#hd-" bjs)))
+    (check "flat-menu-js-localstorage-try"
+           (and (search "chess-flat-style" mjs)
+                (or (search "try{" mjs) (search "try {" mjs))
+                (search "catch" mjs)
+                (search "chess-flat-classic" mjs)
+                (search "chess-flat-cad" mjs)
+                (search "chess-flat-heads" mjs))))
+  ;; Rendered page & board-html: switcher bar, symbols, and flip-aware in-square coordinates
+  (let* ((tname (format nil "test-flat-~d" (get-internal-real-time)))
+         (tbl (chaturanga::cs-find-table tname))
+         (pg (make-object 'chaturanga::app)))
+    (unwind-protect
+         (progn
+           (the-object pg (set-slot! :my-table-name tname))
+           (let ((body (the-object pg chaturanga::body))
+                 (bhtml (the-object pg chaturanga::board-html)))
+             (check "flat-body-switcher-bar"
+                    (and (search "id=\"chess-flat-bar\"" body)
+                         (search "data-flat-style=\"unicode\"" body)
+                         (search "data-flat-style=\"classic\"" body)
+                         (search "data-flat-style=\"cad\"" body)
+                         (search "data-flat-style=\"heads\"" body)
+                         (search "id='cls-wK'" body)
+                         (search "id='hlr-K'" body)
+                         (search "id='hd-K'" body)))
+             ;; the Classic set is another's drawing: the page says whose
+             (check "flat-classic-credit-shown"
+                    (and (search "Colin M.L. Burnett" chaturanga::*cs-classic-credit*)
+                         (search "id=\"chess-flat-credit\"" body)
+                         (search chaturanga::*cs-classic-credit* body)))
+             (check "flat-board-in-square-coords"
+                    (and (search "chess-board-frame" bhtml)
+                         (search "chess-coord chess-coord-r" bhtml)
+                         (search "chess-coord chess-coord-f" bhtml))))
+           ;; Flip to Black perspective and confirm coordinates still render cleanly
+           (the-object tbl (chaturanga::take! "visitorflatblack1" :black))
+           (the-object pg (set-slot! :bound-key "visitorflatblack1"))
+           (the-object pg (chaturanga::sync!))
+           (let ((bhtml-b (the-object pg chaturanga::board-html)))
+             (check "flat-board-black-perspective-coords"
+                    (and (search "data-side=\"black\"" bhtml-b)
+                         (search "chess-coord chess-coord-r" bhtml-b)
+                         (search "chess-coord chess-coord-f" bhtml-b)))))
+      (chaturanga::cs-with-lock (remhash tname chaturanga::*cs-tables*)))))
+
 (defun run-all ()
   (let ((*pass* 0) (*fail* 0) (*failures* nil)
         (t0 (get-internal-real-time)))
@@ -681,6 +795,7 @@
     (test-clock-pauses)
     (test-replay)
     (test-a11y)
+    (test-flat-piece-styles)
     (let ((secs (/ (- (get-internal-real-time) t0) (float internal-time-units-per-second))))
       (list :passed *pass* :failed *fail* :total (+ *pass* *fail*)
             :seconds (round (* secs 100))
