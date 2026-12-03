@@ -697,6 +697,7 @@
      (set-sw (ps:@ *ui* lit sw) false))
    (setf (ps:@ st ghost) false (ps:@ st drag) nil))
  (defun wire (e cb hov)
+   (ps:var sg (if (eql (ps:@ e c) "b") -1 1))
    (defun sq-of () (if (and *pm* (not (ps:@ e out))) (ps:chain *pm* (index-of e)) -1))
    (hov (ps:@ e ts) "piece" sq-of)
    (cb (ps:@ e ps) "isActive"
@@ -731,7 +732,10 @@
                      (return-from track))
                    (let ((mx (- (ps:@ tt x) (ps:@ press t0 x))) (my (- (ps:@ tt y) (ps:@ press t0 y))))
                      (when (<= (+ (* mx mx) (* my my)) (* 100 100)) (return-from track))))
-                 (let ((px (+ (ps:@ press x) (ps:@ tt x))) (py (+ (ps:@ press y) (ps:@ tt y))) (pz (ps:@ tt z)))
+                 ;; the sensor reads in its piece's own frame, and a Black piece stands turned half
+                 ;; round (build), so its reading is turned back: without this a Black piece's drag
+                 ;; ran the opposite way across the board
+                 (let ((px (+ (ps:@ press x) (* sg (ps:@ tt x)))) (py (+ (ps:@ press y) (* sg (ps:@ tt y)))) (pz (ps:@ tt z)))
                    ;; an early return, so a NaN depth still drags as the string's did
                    (when (<= (- (ps:@ ee z) pz) 0.000001) (return-from track))
                    (let ((s (/ (ps:@ ee z) (- (ps:@ ee z) pz))))
@@ -740,7 +744,7 @@
        (lambda (p)
          (when (and press (eql (ps:@ press e) e) (not (eye)))
            (unless (and (not (ps:@ press moved)) (<= (+ (* (ps:@ p x) (ps:@ p x)) (* (ps:@ p y) (ps:@ p y))) (* 100 100)))
-             (drag-at (+ (ps:@ press x) (ps:@ p x)) (+ (ps:@ press y) (ps:@ p y)))))))
+             (drag-at (+ (ps:@ press x) (* sg (ps:@ p x))) (+ (ps:@ press y) (* sg (ps:@ p y))))))))
    (cb (ps:@ e ts) "touchTime"
        (lambda ()
          (unless dragged
