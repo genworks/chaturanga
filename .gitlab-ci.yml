@@ -55,20 +55,35 @@ variables:
   GIT_DEPTH: "1"
   # The Prompt Lab lives in the demos repository, and depends on Monocle,
   # a repository of its own.  Each is fetched as an archive (the image
-  # carries curl and tar, not git).
-  DEMOS_ARCHIVE: "https://github.com/genworks/demos/archive/refs/heads/devo.tar.gz"
-  MONOCLE_ARCHIVE: "https://gitlab.common-lisp.net/clo/monocle/-/archive/master/monocle-master.tar.gz"
+  # carries curl and tar, not git) at a PINNED commit, as the skies' library
+  # is below: a change on either's branch cannot stall this pipeline, and the
+  # gate admits the file against the lab the deployments run on, not a newer one.
+  # Moving a pin is a commit here, made on purpose: to the commits a deployment's
+  # own source page names for demos and monocle (/prompt-lab/d/<name>/source),
+  # when the lab the deployments run on is rebuilt; pl-deploy comes from DEMOS_REF.
+  DEMOS_REF: "3b4d5acfbb14ecf12de2dbcdead43627553c393a"
+  MONOCLE_REF: "1723fd9377d9ac7a6f15498b4e925a4b413f1f96"
   # The skies' library, a sibling project on this GitLab, at the commit this one is built
   # against (move the pin to take a newer one).  Fetched with the job's own token:
   # genworks/sky-textures has this project on its job-token allowlist.
   SKY_TEXTURES_REF: "609a179"
+  # What a deployment calls itself: its title (the source page, the installed
+  # app's name) and its one-line description.  The deploy job sends both with
+  # every deploy, so neither is typed by hand: main's deployment takes them as
+  # they are, any other branch's with the branch named after them.
+  APP_TITLE: "Chess"
+  APP_BLURB: "chess in several modes"
 
 .fetch-lab: &fetch-lab
   - rm -rf /tmp/chaturanga && cp -r "$CI_PROJECT_DIR" /tmp/chaturanga
   - rm -rf /tmp/demos && mkdir /tmp/demos
-  - curl -fsSL "$DEMOS_ARCHIVE" | tar xz --strip-components=1 -C /tmp/demos
+  - >-
+    curl -fsSL "https://github.com/genworks/demos/archive/$DEMOS_REF.tar.gz"
+    | tar xz --strip-components=1 -C /tmp/demos
   - rm -rf /tmp/monocle && mkdir /tmp/monocle
-  - curl -fsSL "$MONOCLE_ARCHIVE" | tar xz --strip-components=1 -C /tmp/monocle
+  - >-
+    curl -fsSL "https://gitlab.common-lisp.net/clo/monocle/-/archive/$MONOCLE_REF/monocle-$MONOCLE_REF.tar.gz"
+    | tar xz --strip-components=1 -C /tmp/monocle
   - rm -rf /tmp/sky-textures && mkdir /tmp/sky-textures
   # a block scalar: as a plain one, the colon and space in the header made this line a
   # mapping, and GitLab refused every job that uses these steps
@@ -121,6 +136,11 @@ cold-load:
 # the job keeps its own copy of the file, readable by the job's user alone,
 # as pl-deploy asks.
 #
+# --title, --blurb: what the deployment calls itself, sent with every deploy
+# (APP_TITLE and APP_BLURB above); a deploy that names a title gives it to a
+# deployment that already exists, so a title typed by hand at a first deploy
+# is replaced by this one at the next.
+#
 # --open: no private session is live in CI, so pl-deploy opens one first,
 # as the tokens' author.  It holds a hangar slot until the front ends it
 # idle (two hours after its last use); a second deploy by the same author
@@ -165,7 +185,17 @@ cold-load:
     - install -m 600 "$PL_DEPLOY_TOKEN" /tmp/pl/deploy.token
     - >-
       printf 'front = %s\ntoken-file = /tmp/pl/deploy.token\nwait = 180\n' "$PL_FRONT" > /tmp/pl/cli.conf
-    - bash /tmp/demos/prompt-lab/cli/pl-deploy /tmp/chaturanga.lisp --name "$CI_ENVIRONMENT_NAME" --open
+    # the title and the description: the app's own as `chess`; as `chess-devo`,
+    # "Chess (devo)" and the branch named in the description; a feature's the same way
+    - >-
+      case "$CI_ENVIRONMENT_NAME" in
+      chess) DEPLOY_TITLE="$APP_TITLE"; DEPLOY_BLURB="$APP_BLURB" ;;
+      *) DEPLOY_TITLE="$APP_TITLE (${CI_ENVIRONMENT_NAME#chess-})";
+      DEPLOY_BLURB="$APP_BLURB, the ${CI_ENVIRONMENT_NAME#chess-} branch" ;;
+      esac
+    - >-
+      bash /tmp/demos/prompt-lab/cli/pl-deploy /tmp/chaturanga.lisp --name "$CI_ENVIRONMENT_NAME"
+      --title "$DEPLOY_TITLE" --blurb "$DEPLOY_BLURB" --open
   artifacts:
     paths:
       - chaturanga.lisp          # the file that was deployed, for the record

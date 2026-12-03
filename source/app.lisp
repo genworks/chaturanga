@@ -270,6 +270,25 @@
                   (htm (:button :type "button" :data-pick-for "#chess-detail-field select" :data-pick-value (first d)
                                 (str (second d))))))
               (:div :id "chess-3d-more" :class "chess-offscreen" (str (the view3d-options-form))))
+            ;; the pieces' shapes, for this page's own 3D view: each slider is a parameter of the
+            ;; pieces' model (*cs-shape-spec*); the menu's script writes them into the shape
+            ;; field, and the server makes the six kinds again (my-pieces-html)
+            (:details :class "chess-group chess-3d-only" :id "chess-shapes"
+              (:summary "Piece shapes")
+              (dolist (spec *cs-shape-spec*)
+                (destructuring-bind (name letter label lo hi step default unit) spec
+                  (let ((v (getf (the piece-shape) name default)))
+                    (htm (:label :class "chess-slide"
+                           (:span (str label))
+                           (:output (str (format nil "~d~a" v unit)))
+                           (:input :type "range" :min (format nil "~d" lo) :max (format nil "~d" hi)
+                                   :step (format nil "~d" step) :value (format nil "~d" v)
+                                   :data-shape letter :data-default (format nil "~d" default)
+                                   :data-unit unit :aria-label label))))))
+              (:div :class "chess-row"
+                (:button :type "button" :id "chess-shape-reset" "Standard shapes"))
+              (:p :class "chess-note"
+                  "Your 3D view only: the server models the pieces again in the shape you set. The flat board and the STL files keep the standard shapes."))
             (:details :class "chess-group"
               (:summary "More")
               (:div :class "chess-label" "3D-printable STL (mm)")
@@ -357,7 +376,9 @@
       (:div :id "chess-sky-field"
         (str (the (param-field "Sky" (the sky-control)))))
       (:div :id "chess-detail-field"
-        (str (the (param-field "3D detail" (the detail-control)))))))
+        (str (the (param-field "3D detail" (the detail-control)))))
+      (:div :id "chess-shape-field"
+        (str (the (param-field "Piece shapes" (the shape-control)))))))
    (view3d-html
     ;; the 3D card stays in the page; this section only shows or hides it and the size menu
     (if (and (the show-3d-control value) (not (the watch-3d-blocked)))
@@ -410,12 +431,27 @@
       (when (the passthrough?)
         (htm (:p :id "chess-ar-note" :class "text-sm" :style "color:#1e40af;margin-top:4px"
                  "Passthrough shows your real room around the board, best on a Meta Quest 3 (the Quest 2 shows it in black and white). Choose Room, 1:2 for most rooms. Not available on a desktop or phone.")))))
+   ("Plist or nil. This page's own piece shapes (cs-clean-shape of the shape field); nil is the
+standard set, which every page fetches from the files door."
+    piece-shape (cs-clean-shape (the shape-control value)))
+   (my-pieces-html
+    ;; the six kinds in this page's shape, at its detail, as the page's script reads them
+    ;; (three-d.lisp's shaped): made when the shape or the detail changes, sent to this page
+    ;; alone and kept nowhere.  Empty for the standard shape, with the 3D board off, and for a
+    ;; watcher past the 3D cap
+    (let* ((shape (and (the show-3d-control value) (not (the watch-3d-blocked)) (the piece-shape)))
+           (coarse? (equal (the detail-control value) "coarse")))
+      (with-lhtml-string ()
+        (:div :id "chess-my-pieces" :style "display:none"
+              :data-key (if shape (format nil "~a-~:[fine~;coarse~]" (cs-shape-key shape) coarse?) "")
+              :data-json (if shape (cs-esc (cs-piece-json (if coarse? :coarse :fine) shape)) "")))))
    (view3d-card
     ;; the card's own frame, its heading a section so it follows the size menu
     (with-lhtml-string ()
       (:div :class "bg-white rounded-lg shadow-lg overflow-hidden mb-8"
         (:div :class "px-6 py-4 bg-gray-50 border-b border-gray-200"
-          (str (the view3d-head-section div)))
+          (str (the view3d-head-section div))
+          (str (the my-pieces-section div)))
         (:div :class "p-2 relative" :style "height:min(76vh,max(680px,calc(var(--sq)*8.6)));"
           (str (the viewport-area div))))))
    (name-form
@@ -1435,6 +1471,9 @@
                 :choice-plist (append (loop for s in *cs-skies* append (list (first s) (second s)))
                                       (list "off" "None (plain white)")))
    (view3d-head-section :type 'base-html-div :inner-html (the view3d-head-html))
+   (shape-control :type 'text-form-control
+                  :default "" :domain :string :ajax-submit-on-change? t)
+   (my-pieces-section :type 'base-html-div :inner-html (the my-pieces-html))
    ;; public-21: the bar's status and the menu's moves
    (status-section :type 'base-html-div :inner-html (the status-html))
    (moves-section :type 'base-html-div :inner-html (the moves-html))

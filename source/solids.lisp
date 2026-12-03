@@ -333,6 +333,11 @@ keeps the piece within its triangle budget (bp-tune in bp-export.lisp writes the
   "Meshes at the origin by (type scale heading tolerance); clrhash it after changing a
 piece's patches.")
 
+(defun bp-cache-mesh (key keep? mesh)
+  "MESH, kept under KEY in *bp-mesh-cache* when KEEP? (called with *bp-mesh-lock* held)."
+  (when keep? (setf (gethash key *bp-mesh-cache*) mesh))
+  mesh)
+
 (define-object bp-piece (base-object)
   :documentation (:description "Base of every piece.  PATCHES (each a list of sections in local
 coordinates, facing +y, at park size) make the rigid body; PARTS are named groups of
@@ -353,10 +358,18 @@ it within 1,500 triangles (*bp-fine-tolerances*, made by bp-tune)."
    ("Number. The turn about Z, radians, from facing +y; from FACING unless given."
     heading (if (eql (the facing) 1) 0d0 pi))
    (light-color :grey-light-very)
-   (dark-color :grey-slate-dark))
+   (dark-color :grey-slate-dark)
+   ("Number. The piece's height as a multiple of the standard's: every z from the board up."
+    height-factor 1)
+   ("Number. Its girth likewise: every x and y from its axis out." girth-factor 1))
 
   :computed-slots
   ((s (/ (the square-size) 600d0))
+   ("Boolean. The standard shape: the two factors 1 and the piece's own parameters at their
+defaults (OWN-STANDARD?).  Only a standard piece's mesh is kept in *bp-mesh-cache*; a shape
+made for one viewer is meshed each time it is asked for."
+    standard? (and (= (the height-factor) 1) (= (the girth-factor) 1) (the own-standard?)))
+   (own-standard? t)
    (crease-angle 1.0)
    ("List of patches: the rigid body." patches nil)
    ("List of movable parts, each (name (x y z) patch ...): its name, its pivot in the
@@ -376,7 +389,7 @@ each vertex's (u v) in its face's plane (bp-plane-uvs)."
                    (destructuring-bind (sh points tris normals base uvs) entry
                      (declare (ignore sh))
                      (let ((xv (map 'list (lambda (q) (the (xf q))) v))
-                           (xn (map 'list (lambda (q) (bp-unit (the (xf q)))) n)))
+                           (xn (map 'list (lambda (q) (the (xn q))) n)))
                        (setf (second entry) (append points xv)
                              (third entry) (append tris (mapcar (lambda (tri) (mapcar (lambda (i) (+ i base)) tri)) p))
                              (fourth entry) (append normals xn)
@@ -422,8 +435,8 @@ Batten's on a surface, the face's own plane on a flat face (bp-plane-uvs)."
     local-meshes
     (let ((key (list (class-name (class-of self)) (the s) (the heading) (the mesh-tolerance))))
       (bt:with-recursive-lock-held (*bp-mesh-lock*)
-        (or (gethash key *bp-mesh-cache*)
-            (setf (gethash key *bp-mesh-cache*)
+        (or (and (the standard?) (gethash key *bp-mesh-cache*))
+            (bp-cache-mesh key (the standard?)
                   (loop for g below (length (the groups))
                         for pivot in (the pivots)
                         collect (let ((points nil) (tris nil) (normals nil) (uvs nil) (base 0))
@@ -443,7 +456,7 @@ Batten's on a surface, the face's own plane on a flat face (bp-plane-uvs)."
                                       (destructuring-bind (v p n &optional shade) flat
                                         (declare (ignore shade))
                                         (let ((xv (map 'simple-vector (lambda (q) (the (xf q))) v))
-                                              (xn (map 'simple-vector (lambda (q) (bp-unit (the (xf q)))) n)))
+                                              (xn (map 'simple-vector (lambda (q) (the (xn q))) n)))
                                           (push xv points)
                                           (push xn normals)
                                           (push (bp-plane-uvs xv xn) uvs))
@@ -478,10 +491,19 @@ Batten's on a surface, the face's own plane on a flat face (bp-plane-uvs)."
   ((xf (p)
      "P from the park-size frame (facing +y) to the piece's, about its center: scaled
 and turned by HEADING."
-     (let* ((s (the s)) (cs (* s (cos (the heading)))) (sn (* s (sin (the heading)))))
+     (let* ((s (the s)) (g (* s (the girth-factor)))
+            (cs (* g (cos (the heading)))) (sn (* g (sin (the heading)))))
        (bp-v (- (* cs (get-x p)) (* sn (get-y p)))
              (+ (* sn (get-x p)) (* cs (get-y p)))
-             (* s (get-z p))))))
+             (* s (the height-factor) (get-z p)))))
+   (xn (n)
+     "The unit normal N from the park-size frame to the piece's: turned by HEADING, and
+under the height and girth factors divided by them (a normal goes by the inverse
+transpose), so a stretched face is still lit as it stands."
+     (let* ((cs (cos (the heading))) (sn (sin (the heading)))
+            (x (/ (get-x n) (the girth-factor))) (y (/ (get-y n) (the girth-factor))))
+       (bp-unit (bp-v (- (* cs x) (* sn y)) (+ (* sn x) (* cs y))
+                      (/ (get-z n) (the height-factor)))))))
 
   :hidden-objects
   ((surfaces :type 'bp-surface
@@ -498,8 +520,57 @@ and turned by HEADING."
              :control-points (getf (nth (the-child index) (the surface-specs)) :control-points)
              :weights (getf (nth (the-child index) (the surface-specs)) :weights))))
 
-(defun cs-piece-json (detail)
-  "The six Staunton kinds' meshes at DETAIL (:fine or :coarse), and (public-25) the table-top
+(defparameter *cs-shape-spec*
+  '((:height "h" "Height" 85 120 5 100 "%")
+    (:girth "g" "Girth" 85 120 5 100 "%")
+    (:merlons "m" "Rook's battlements" 4 8 1 6 "")
+    (:crown "q" "Queen's crown points" 5 12 1 8 "")
+    (:cut "b" "Bishop's cut" 12 36 4 24 " mm")
+    (:pawn-head "p" "Pawn's head" 80 125 5 100 "%")
+    (:cross "k" "King's cross" 70 140 10 100 "%"))
+  "The piece shapes a page may set for its own 3D view: (name letter label min max step standard
+unit), whole numbers.  The letters make the shape's text, as h105g100m7q8b24p100k100.")
+
+(defun cs-clean-shape (text)
+  "The shape TEXT names, as a plist of *cs-shape-spec*'s names to whole numbers within their
+ranges and on their steps, or nil for the standard shape.  TEXT is letter and number pairs in
+any order with anything between them (h105,m7); what it does not name, or names out of range
+or oddly, is standard."
+  (let ((text (if (stringp text) text "")) (shape nil) (standard? t))
+    (dolist (spec *cs-shape-spec*)
+      (destructuring-bind (name letter label lo hi step default unit) spec
+        (declare (ignore label unit))
+        (let* ((at (position (char letter 0) text))
+               (end (and at (position-if-not #'digit-char-p text :start (1+ at))))
+               (digits (and at (subseq text (1+ at) (or end (length text)))))
+               (n (if (and digits (<= 1 (length digits) 3)) (parse-integer digits) default))
+               (n (if (<= lo n hi) (+ lo (* step (round (- n lo) step))) default)))
+          (unless (= n default) (setq standard? nil))
+          (setq shape (list* name n shape)))))
+    (if standard? nil shape)))
+
+(defun cs-shape-key (shape)
+  "SHAPE's text, every parameter in *cs-shape-spec*'s order; the empty string for the standard."
+  (if (null shape)
+      ""
+      (format nil "~{~a~}" (loop for (name letter nil nil nil nil default) in *cs-shape-spec*
+                                 collect (format nil "~a~d" letter (getf shape name default))))))
+
+(defun cs-shape-args (kind shape)
+  "The inputs KIND's piece takes from SHAPE."
+  (flet ((pc (name) (/ (getf shape name 100) 100)))
+    (append (list :height-factor (pc :height) :girth-factor (pc :girth))
+            (case kind
+              (#\R (list :merlons (getf shape :merlons 6)))
+              (#\Q (list :crown-balls (getf shape :crown 8)))
+              (#\B (list :cut-width (getf shape :cut 24)))
+              (#\P (list :head-factor (pc :pawn-head)))
+              (#\K (list :cross-factor (pc :cross)))))))
+
+(defun cs-piece-json (detail &optional shape)
+  "With SHAPE (cs-clean-shape's plist), the six kinds in that shape and no furniture, made for
+one page's own view (the app's my-pieces section) and not kept.  Otherwise:
+The six Staunton kinds' meshes at DETAIL (:fine or :coarse), and (public-25) the table-top
 table and stool as kinds T and S, as the JSON text the page's
 script builds its 3D pieces from (public-18): the files pieces-fine.json and
 pieces-coarse.json, which the lab's files door serves, so no page holds a piece on the
@@ -533,11 +604,12 @@ Normal is a USE of another piece's (the chess rig, P4b)."
                 detail (rgb (the-object p0 light-color)) (rgb (the-object p0 dark-color))))
       ;; public-25: then the table-top furniture, the table (T) and the stool (S), at a chord
       ;; tolerance scaled to their size (60 units fine: 6 mm at table-top)
-      (loop for k in '(#\K #\Q #\R #\B #\N #\P #\T #\S) for kfirst = t then nil
+      (loop for k in (if shape '(#\K #\Q #\R #\B #\N #\P) '(#\K #\Q #\R #\B #\N #\P #\T #\S)) for kfirst = t then nil
             do (let ((p (case k
                           (#\T (make-object 'park-table :detail detail :white? t :fine-tolerance 60))
                           (#\S (make-object 'park-stool :detail detail :white? t :fine-tolerance 60))
-                          (t (make-object (bp-piece-type :staunton k) :detail detail :white? t)))))
+                          (t (apply #'make-object (bp-piece-type :staunton k) :detail detail :white? t
+                                    (and shape (cs-shape-args k shape)))))))
                  (format out "~:[,~;~]\"~a\":{\"groups\":[" kfirst k)
                  (loop for g in (the-object p groups)
                        for (points tris normals tex) in (the-object p local-meshes)
@@ -624,8 +696,11 @@ along LATERAL and B across it; closed on top, and below when BOTTOM?."
 ;;; ------------------------------------------------------------ the pieces
 
 (define-object staunton-rook (bp-piece)
+  :input-slots
+  (("Integer. How many merlons stand on the battlement; each is as wide as its share of the rim."
+    merlons 6))
   :computed-slots
-  ((merlons 6)
+  ((own-standard? (= (the merlons) 6))
    (patches
     (cons (bp-rev (append (bp-staunton-foot 215)
                           '((140 110) (136 128) (150 150) (148 250) (140 450) (136 540))
@@ -635,7 +710,7 @@ along LATERAL and B across it; closed on top, and below when BOTTOM?."
           (loop for i below (the merlons)
                 collect (let* ((th (* 2 pi (/ (+ i 0.5) (the merlons))))
                                (c (cos th)) (s (sin th)))
-                          (bp-fine 0.6 (bp-block (* 162 c) (* 162 s) 724 805 46 22
+                          (bp-fine 0.6 (bp-block (* 162 c) (* 162 s) 724 805 (* 46 (/ 6 (the merlons))) 22
                                                  :lateral (bp-v (- s) c 0) :k 1.15))))))))
 
 ;;; The horse, shared by the Staunton knight and the ashva: a neck of horizontal
@@ -688,12 +763,19 @@ along LATERAL and B across it; closed on top, and below when BOTTOM?."
             :origin center :ax *bp-y* :ay *bp-z* :az *bp-x* :squash (/ rz ry))))
 
 (define-object staunton-pawn (bp-piece)
+  :input-slots
+  (("Number. The head's radius as a multiple of the standard's 106; it stays seated on the collar."
+    head-factor 1))
   :computed-slots
-  ((patches
-    (list (bp-rev (append (bp-staunton-foot 195)
-                          '((120 100) (96 140) (86 230) (77 320) (72 362) (72 372)
-                            (112 374) (146 380) (148 397) (122 407) (76 413) (70 426))
-                          (bp-dome 534 106 -62)))))))
+  ((own-standard? (= (the head-factor) 1))
+   (patches
+    (let ((r (* 106 (the head-factor))))
+      (list (bp-rev (append (bp-staunton-foot 195)
+                            '((120 100) (96 140) (86 230) (77 320) (72 362) (72 372)
+                              (112 374) (146 380) (148 397) (122 407) (76 413) (70 426))
+                            ;; the dome starts 62 degrees below its center: its foot stays where
+                            ;; the standard head's is
+                            (bp-dome (+ 534 (* (- r 106) (sin (* 62 (/ pi 180))))) r -62))))))))
 
 ;;; The mitre's cut, done as a woodturner's saw cut: the mitre is ONE revolved dome
 ;;; (so above and below the cut it is the same surface and the halves line up), a
@@ -777,9 +859,12 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                               shade))))))))
 
 (define-object staunton-bishop (bp-piece)
+  :input-slots
+  (("Number. The width of the mitre's cut, mm at park size." cut-width 24))
   :computed-slots
-  ((mitre (bp-mitre-sections))
-   (cut (multiple-value-list (bp-mitre-cut (the mitre))))
+  ((own-standard? (= (the cut-width) 24))
+   (mitre (bp-mitre-sections))
+   (cut (multiple-value-list (bp-mitre-cut (the mitre) :width (the cut-width))))
    (patches
     (list (bp-rev (append (bp-staunton-foot 215)
                           '((124 118) (96 190) (82 380) (76 560))
@@ -818,8 +903,10 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                           :lateral *bp-x*))))))
 
 (define-object staunton-queen (bp-piece)
+  :input-slots
+  (("Integer. How many balls stand on the crown's rim." crown-balls 8))
   :computed-slots
-  ((crown-balls 8)
+  ((own-standard? (= (the crown-balls) 8))
    (patches
     (cons (bp-rev (append (bp-staunton-foot 228)
                           '((130 128) (100 220) (86 450) (80 640))
@@ -833,8 +920,11 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                           (bp-fine 0.6 (bp-ball (bp-v (* 156 (cos th)) (* 156 (sin th)) 921) 22 :n 3))))))))
 
 (define-object staunton-king (bp-piece)
+  :input-slots
+  (("Number. The cross's size as a multiple of the standard's, about its foot." cross-factor 1))
   :computed-slots
-  ((patches
+  ((own-standard? (= (the cross-factor) 1))
+   (patches
     (list (bp-rev (append (bp-staunton-foot 238)
                           '((136 132) (106 230) (90 480) (84 690))
                           (bp-collar 695 84 146 :h 38)
@@ -843,15 +933,19 @@ are drawn in the piece's color times SHADE, standing in for the cut's own shadow
                             (100 976) (70 1010) (42 1030) (34 1040 2) (32 1062 2) (0 1062))))))
    (parts
     ;; the cross pattee, arms flaring to their ends, about its foot
-    (list (list "cross" '(0 0 1062)
-                (bp-tube '((0 0 1168 20 15 1.15) (60 0 1168 20 21 1.15) (84 0 1168 20 31 1.15 2) (84 0 1168 0 0 1.15))
-                         :lateral *bp-y* :dir *bp-x*)
-                (bp-tube '((0 0 1168 20 15 1.15) (-60 0 1168 20 21 1.15) (-84 0 1168 20 31 1.15 2) (-84 0 1168 0 0 1.15))
-                         :lateral *bp-y* :dir *bp-x*)
-                (bp-tube '((0 0 1168 20 15 1.15) (0 0 1228 20 21 1.15) (0 0 1256 20 31 1.15 2) (0 0 1256 0 0 1.15))
-                         :lateral *bp-y* :dir *bp-z*)
-                (bp-tube '((0 0 1168 20 15 1.15) (0 0 1110 20 20 1.15) (0 0 1056 20 28 1.15 2) (0 0 1056 0 0 1.15))
-                         :lateral *bp-y* :dir *bp-z*))))))
+    (flet ((arm (spine dir)
+             ;; each section (x y z a b k [corner]) scaled about the cross's foot
+             (bp-tube (mapcar (lambda (sec)
+                                (destructuring-bind (x y z a b &rest more) sec
+                                  (let ((f (the cross-factor)))
+                                    (list* (* f x) (* f y) (+ 1062 (* f (- z 1062))) (* f a) (* f b) more))))
+                              spine)
+                      :lateral *bp-y* :dir dir)))
+      (list (list "cross" '(0 0 1062)
+                  (arm '((0 0 1168 20 15 1.15) (60 0 1168 20 21 1.15) (84 0 1168 20 31 1.15 2) (84 0 1168 0 0 1.15)) *bp-x*)
+                  (arm '((0 0 1168 20 15 1.15) (-60 0 1168 20 21 1.15) (-84 0 1168 20 31 1.15 2) (-84 0 1168 0 0 1.15)) *bp-x*)
+                  (arm '((0 0 1168 20 15 1.15) (0 0 1228 20 21 1.15) (0 0 1256 20 31 1.15 2) (0 0 1256 0 0 1.15)) *bp-z*)
+                  (arm '((0 0 1168 20 15 1.15) (0 0 1110 20 20 1.15) (0 0 1056 20 28 1.15 2) (0 0 1056 0 0 1.15)) *bp-z*)))))))
 
 ;;; public-25: the table-top furniture -- a stone park chess table and two stools, turned like
 ;;; the pieces and sent with them (cs-piece-json's kinds T and S).  Units are the board's
