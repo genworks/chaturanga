@@ -243,21 +243,54 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
 (defparameter *cs-board-js*
   (cs-ps
    '((lambda ()
-       (let ((sel nil) (down nil) (focused-sq nil)
+       (let ((sel nil) (down nil) (focused-sq nil) (hinted false)
              (vs15 (ps:chain -string (from-char-code 65038))))
          (defun sq (i)
            (ps:chain document (query-selector (+ ".chess-board td[data-sq='" i "']"))))
          (defun dests (i)
            (let* ((e (sq i)) (d (and e (ps:chain e (get-attribute "data-dests")))))
              (if d (ps:chain d (split " ")) (array))))
-         (defun msg (tx)
+         ;; castling made plain: the castling moves of the king on square i, each an array of the
+         ;; king's target and the rook's square (the board's data-castle, "6:7 2:0")
+         (defun castles (i)
+           (let* ((e (if (eql i nil) nil (sq i))) (d (and e (ps:chain e (get-attribute "data-castle")))))
+             (if d
+                 (ps:chain d (split " ") (map (lambda (x) (ps:chain x (split ":")))))
+                 (array))))
+         ;; the king's target when r is the rook of a castling move of the king on k, else nil
+         (defun castle-by (k r)
+           (let ((hit nil))
+             (ps:chain (castles k) (for-each (lambda (c) (when (eql (aref c 1) (+ "" r)) (setf hit (aref c 0))))))
+             hit))
+         (defun sq-name (i)
+           (let ((n (parse-int i 10)))
+             (+ (ps:chain "abcdefgh" (char-at (rem n 8))) (+ 1 (floor (/ n 8))))))
+         ;; the line under the board: a refusal in red, a hint (how to castle) in dark blue
+         (defun msg (tx hint)
            (let ((m (ps:chain document (get-element-by-id "chess-local-msg"))))
-             (when m (setf (ps:@ m text-content) (or tx "")))))
+             (when m
+               (setf (ps:@ m text-content) (or tx "")
+                     (ps:@ m style color) (if hint "#1e3a8a" "#b91c1c")
+                     (ps:@ m style font-weight) (if hint "600" ""))))
+           (setf hinted (if (and hint tx) t false)))
+         ;; how to castle, in words, while a king that may castle is selected (the 3D board calls
+         ;; this too); any other square, or none, takes the hint away
+         (defun castle-hint (i)
+           (let ((cs (castles i)))
+             (if (> (ps:@ cs length) 0)
+                 (msg (+ "To castle: tap "
+                         (ps:chain cs (map (lambda (c) (sq-name (aref c 0)))) (join " or "))
+                         (if (> (ps:@ cs length) 1) ", or tap that side's rook." ", or tap the rook."))
+                      t)
+                 (when hinted (msg "")))))
+         (setf (ps:@ window chess-castle-hint) castle-hint)
          (defun clear ()
            (ps:chain document (query-selector-all ".chess-board td[data-sq]")
                      (for-each (lambda (td)
                                  (when (ps:chain td class-list (contains "chess-hl"))
-                                   (ps:chain td class-list (remove "chess-hl" "chess-hl-sel" "chess-hl-move" "chess-hl-cap"))))))
+                                   (ps:chain td class-list (remove "chess-hl" "chess-hl-sel" "chess-hl-move" "chess-hl-cap"
+                                                                   "chess-hl-castle" "chess-hl-rook"))))))
+           (when hinted (msg ""))
            (setf sel nil))
          (defun live ()
            (unless (eql sel nil)
@@ -269,14 +302,23 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
            (setf sel i)
            (let ((e (sq i)))
              (ps:chain e class-list (add "chess-hl" "chess-hl-sel")))
-           (ps:chain (dests i)
-                     (for-each (lambda (tt)
-                                 (let ((x (sq tt)))
-                                   (when x
-                                     (ps:chain x class-list (add "chess-hl"
-                                                                 (if (ps:chain x (get-attribute "data-p"))
-                                                                     "chess-hl-cap"
-                                                                     "chess-hl-move")))))))))
+           (let ((cs (castles i)))
+             (ps:chain (dests i)
+                       (for-each (lambda (tt)
+                                   (let ((x (sq tt)))
+                                     (when x
+                                       (ps:chain x class-list
+                                                 (add "chess-hl"
+                                                      (cond ((ps:chain x (get-attribute "data-p")) "chess-hl-cap")
+                                                            ;; a castling square: lit its own way, with the word
+                                                            ((ps:chain cs (some (lambda (c) (eql (aref c 0) tt))))
+                                                             "chess-hl-castle")
+                                                            (t "chess-hl-move")))))))))
+             ;; the rook of each castling move is lit too: a tap on it castles
+             (ps:chain cs (for-each (lambda (c)
+                                      (let ((r (sq (aref c 1))))
+                                        (when r (ps:chain r class-list (add "chess-hl" "chess-hl-rook")))))))
+             (castle-hint i)))
          ;; inline 4-piece promotion chooser shared by 2D and 3D boards
          (defun close-promo ()
            (let ((el (ps:chain document (get-element-by-id "chess-promo-picker"))))
@@ -395,6 +437,9 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                   (cond ((and (not (eql sel nil)) (not (eql sel si))
                                               (>= (ps:chain (dests sel) (index-of si)) 0))
                                          (go-move sel si))
+                                        ;; Enter on the rook of a castling move of the selected king
+                                        ((and (not (eql sel nil)) (not (eql sel si)) (castle-by sel si))
+                                         (go-move sel (castle-by sel si)))
                                         ((ps:chain td (get-attribute "data-dests"))
                                          (if (eql sel si) (clear) (select si)))
                                         (t
@@ -427,14 +472,34 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                                (let ((y (+ ar (/ dy 2)))) (array (+ (* y 8) af) (+ (* y 8) zf))))))
                                   (ps:chain qs (some (lambda (q) (let ((c (sq q))) (and c (if (ps:chain c (get-attribute "data-p")) t false))))))))))
              (sweep)
-             (clear)
              (when (and a z)
                (let ((g (ps:chain a (query-selector ".chess-g"))))
                  (when g
                    (let ((old (ps:chain z (query-selector ".chess-g"))))
                      (when old (ps:chain old (remove))))
                    (setf (ps:@ g style visibility) "")
-                   (ps:chain z (append-child g)))))
+                   (ps:chain z (append-child g))))
+               ;; castling: the rook goes over with the king at once, not when the answer comes
+               ;; (a slow or lost answer left the king moved and the rook at home)
+               (when (eql kch "K")
+                 (ps:chain (castles f)
+                           (for-each (lambda (c)
+                                       (when (eql (aref c 0) (+ "" tt))
+                                         (let* ((r (sq (aref c 1)))
+                                                (rg (and r (ps:chain r (query-selector ".chess-g"))))
+                                                (mid (sq (/ (+ (parse-int f 10) (parse-int tt 10)) 2))))
+                                           (when (and rg mid)
+                                             (setf (ps:@ rg style visibility) "")
+                                             (ps:chain mid (append-child rg)))))))))
+               ;; en passant: the pawn taken stands beside the target, and goes at once too
+               (when (and (eql kch "P") (not cap)
+                          (not (eql (rem (parse-int f 10) 8) (rem (parse-int tt 10) 8))))
+                 (let* ((v (sq (+ (* 8 (floor (/ (parse-int f 10) 8))) (rem (parse-int tt 10) 8))))
+                        (vg (and v (ps:chain v (query-selector ".chess-g")))))
+                   (when vg
+                     (ps:chain vg (remove))
+                     (setf cap t)))))
+             (clear)
              (ps:chain document (query-selector-all ".chess-board td[data-dests]")
                        (for-each (lambda (td) (ps:chain td (remove-attribute "data-dests")))))
              (let* ((tb (ps:chain document (query-selector "table.chess-board")))
@@ -485,6 +550,14 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                  (>= (ps:chain (dests sel) (index-of i)) 0))
                             (ps:chain e (prevent-default))
                             (go-move sel i))
+                           ;; a press on the rook of a castling move of the selected king: let go
+                           ;; where it was pressed, it castles; dragged, it is the rook's own move
+                           ((and (not (eql sel nil)) (not (eql sel i)) (castle-by sel i))
+                            (ps:chain e (prevent-default))
+                            (when down (end-press e t))
+                            (setf down (ps:create :sq i :x (ps:@ e client-x) :y (ps:@ e client-y)
+                                                  :was false :ghost nil
+                                                  :castle (array sel (castle-by sel i)))))
                            ((ps:chain td (get-attribute "data-dests"))
                             (ps:chain e (prevent-default))
                             ;; public-28d: a press whose release never reached the page is ended
@@ -516,6 +589,10 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                        (setf go-on false)
                        (let* ((td (sq (ps:@ down sq)))
                               (g (and td (ps:chain td (query-selector ".chess-g")))))
+                         ;; the castling rook dragged: the rook is the piece in hand after all
+                         (when (ps:@ down castle)
+                           (setf (ps:@ down castle) nil)
+                           (select (ps:@ down sq)))
                          (if (not g)
                              (setf down nil go-on false)
                              (let ((h (ps:chain document (create-element "div"))))
@@ -566,10 +643,15 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                        (let* ((tt (cell (ps:chain document
                                                   (element-from-point (ps:@ e client-x) (ps:@ e client-y)))))
                               (ti (and tt (ps:chain tt (get-attribute "data-sq")))))
-                         (when (and ti (not (eql ti (ps:@ d sq)))
-                                    (>= (ps:chain (dests (ps:@ d sq)) (index-of ti)) 0))
-                           (go-move (ps:@ d sq) ti)))))
-                   (when (and (ps:@ d was) (not cancel)) (clear))))))
+                         (when (and ti (not (eql ti (ps:@ d sq))))
+                           (cond ((>= (ps:chain (dests (ps:@ d sq)) (index-of ti)) 0)
+                                  (go-move (ps:@ d sq) ti))
+                                 ;; the king let go on its rook castles
+                                 ((castle-by (ps:@ d sq) ti)
+                                  (go-move (ps:@ d sq) (castle-by (ps:@ d sq) ti))))))))
+                   (cond ((and (ps:@ d castle) (not cancel))
+                          (go-move (aref (ps:@ d castle) 0) (aref (ps:@ d castle) 1)))
+                         ((and (ps:@ d was) (not cancel)) (clear)))))))
          (ps:chain document (add-event-listener "pointerup" (lambda (e) (end-press e false))))
          (ps:chain document (add-event-listener "pointercancel" (lambda (e) (end-press e t))))
          ;; public-28d: the window losing the focus mid-press (a dialog, another window) ends the press
@@ -654,6 +736,8 @@ hand-written scripts were (a browser's own pretty-printer shows it laid out)."
                                  (eql (parse-int (ps:@ now ply) 10) (ps:@ window chess-own-ply)))))
                    (setf last-seen now)
                    (stop-anim)
+                   ;; a new position takes a castling hint away with the selection it spoke of
+                   (when hinted (msg ""))
                    ;; public-28d: every new position clears any stray drag copy
                    (sweep)
                    (when focused-sq (set-roving focused-sq))

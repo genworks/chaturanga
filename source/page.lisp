@@ -188,6 +188,9 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 .chess-board td.chess-hl-move:hover::after{transform:translate(-50%,-50%) scale(1.18);background:rgba(20,85,30,.58)}
 .chess-board td.chess-hl-cap::after{content:'';position:absolute;inset:5%;border-radius:50%;box-sizing:border-box;border:max(4px,calc(var(--sq)*.08)) solid rgba(20,85,30,.48);pointer-events:none;z-index:2}
 .chess-board td.chess-hl-cap:hover::after{border-color:rgba(185,28,28,.65)}
+.chess-board td.chess-hl-castle::after{content:'castle';position:absolute;inset:5%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:14%;border:max(3px,calc(var(--sq)*.06)) solid #1d4ed8;background:rgba(255,255,255,.86);color:#1e3a8a;font-family:system-ui,-apple-system,sans-serif;font-size:clamp(12px,calc(var(--sq)*.2),20px);font-weight:700;line-height:1;pointer-events:none;z-index:2}
+.chess-board td.chess-hl-rook::after{content:'';position:absolute;inset:2%;box-sizing:border-box;border-radius:14%;border:max(3px,calc(var(--sq)*.07)) dashed #1d4ed8;pointer-events:none;z-index:2}
+#chess-local-msg{font-size:max(16px,calc(var(--sq)*.3))}
 .chess-g{display:inline-flex;align-items:center;justify-content:center;width:var(--sq);height:var(--sq);font-size:calc(var(--sq)*.82);margin:0 auto;position:relative;z-index:1;line-height:1;pointer-events:none;overflow:visible}
 .chess-board td[data-sq]>.chess-g{vertical-align:top}
 .chess-g .chess-u{display:none;font-size:1em;line-height:1;font-family:'DejaVu Sans','Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','FreeSerif',serif;font-variant-emoji:text;user-select:none}
