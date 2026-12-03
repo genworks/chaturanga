@@ -666,11 +666,11 @@
            (search "data-shape=\"m\"" (the-object pg chaturanga::body)))))
 
 (defun test-flat-piece-styles ()
-  ;; 3 selectable styles with unicode as default
+  ;; 3 selectable styles with classic SVG as default
   (check "flat-styles-three"
-         (equal (mapcar #'first chaturanga::*cs-flat-styles*) '("unicode" "classic" "cad")))
-  (check "flat-style-default-unicode"
-         (string= chaturanga::*cs-flat-style-default* "unicode"))
+         (equal (mapcar #'first chaturanga::*cs-flat-styles*) '("classic" "unicode" "cad")))
+  (check "flat-style-default-classic"
+         (string= chaturanga::*cs-flat-style-default* "classic"))
   ;; Unicode pieces carry U+FE0E Text Variation Selector to prevent emoji substitution
   (check "flat-unicode-all-6-with-fe0e"
          (every (lambda (k)

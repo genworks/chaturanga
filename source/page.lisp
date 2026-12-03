@@ -189,16 +189,16 @@ each in *cs-skies* order (the passthrough choice has none), for the menu's sky t
 .chess-board td.chess-hl-cap::after{content:'';position:absolute;inset:5%;border-radius:50%;box-sizing:border-box;border:max(4px,calc(var(--sq)*.08)) solid rgba(20,85,30,.48);pointer-events:none;z-index:2}
 .chess-board td.chess-hl-cap:hover::after{border-color:rgba(185,28,28,.65)}
 .chess-g{display:inline-flex;align-items:center;justify-content:center;width:var(--sq);height:var(--sq);font-size:calc(var(--sq)*.82);margin:0 auto;position:relative;z-index:1;line-height:1;pointer-events:none;overflow:visible}
-.chess-g .chess-u{display:block;font-size:1em;line-height:1;font-family:'DejaVu Sans','Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','FreeSerif',serif;font-variant-emoji:text;user-select:none}
+.chess-g .chess-u{display:none;font-size:1em;line-height:1;font-family:'DejaVu Sans','Noto Sans Symbols 2','Segoe UI Symbol','Apple Symbols','FreeSerif',serif;font-variant-emoji:text;user-select:none}
 .chess-g.w .chess-u{color:#fffdf8;-webkit-text-stroke:.065em #181411;paint-order:stroke fill;filter:drop-shadow(0 1.5px 1.6px rgba(0,0,0,.35))}
 .chess-g.b .chess-u{color:#181411;-webkit-text-stroke:.035em rgba(255,248,236,.58);paint-order:stroke fill;filter:drop-shadow(0 1.2px 1.5px rgba(0,0,0,.32))}
-.chess-g .chess-c{display:none;width:88%;height:88%;overflow:visible}
+.chess-g .chess-c{display:block;width:88%;height:88%;overflow:visible}
 .chess-g.w .chess-c{filter:drop-shadow(0 1.5px 1.6px rgba(0,0,0,.28))}
 .chess-g.b .chess-c{filter:drop-shadow(0 0 .9px rgba(255,248,236,.52)) drop-shadow(0 1.5px 1.8px rgba(0,0,0,.34))}
 .chess-g .chess-h{display:none;width:100%;height:100%;overflow:visible}
-body.chess-flat-classic .chess-g .chess-u{display:none}
-body.chess-flat-classic .chess-g .chess-c{display:block}
-body.chess-flat-cad .chess-g .chess-u{display:none}
+body.chess-flat-unicode .chess-g .chess-c{display:none}
+body.chess-flat-unicode .chess-g .chess-u{display:block}
+body.chess-flat-cad .chess-g .chess-c{display:none}
 body.chess-flat-cad .chess-g .chess-h{display:block}
 .chess-g.w{--pf:#fff;--po:#111;--pl:#111;--pw:.9px;--plw:.9px}
 .chess-g.b{--pf:#2b2b2b;--po:#111;--pl:#e8e8e8;--pw:.9px;--plw:.72px}
@@ -308,11 +308,11 @@ and the 3D view's height follow it, and the page widens to hold the board beside
          (ps:chain b class-list (toggle "on" on))
          (ps:chain b (set-attribute "aria-pressed" (if on "true" "false"))))
        (defun valid-flat-style (v)
-         (if (or (= v "unicode") (= v "classic") (= v "cad")) v "unicode"))
+         (if (or (= v "classic") (= v "unicode") (= v "cad")) v "classic"))
        (defun stored-flat-style ()
          (valid-flat-style
           (or (ps:try (ps:chain local-storage (get-item "chess-flat-style")) (:catch (x) nil))
-              "unicode")))
+              "classic")))
        (defun apply-flat-style (v)
          (let ((st (valid-flat-style v))
                (cl (ps:@ document body class-list)))

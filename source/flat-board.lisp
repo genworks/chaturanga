@@ -32,12 +32,12 @@
       (format nil "~a, empty square" (cs-sq-name sq))))
 
 (defparameter *cs-flat-styles*
-  '(("unicode" "Unicode")
-    ("classic" "Classic SVG")
+  '(("classic" "Classic SVG")
+    ("unicode" "Unicode")
     ("cad" "CAD HLR"))
   "Selectable 2D flat-board piece styles (value, label).")
 
-(defparameter *cs-flat-style-default* "unicode"
+(defparameter *cs-flat-style-default* "classic"
   "Default flat-board piece style when no browser preference is stored.")
 
 (defparameter *cs-unicode-pieces*
