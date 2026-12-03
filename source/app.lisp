@@ -549,6 +549,15 @@ standard set, which every page fetches from the files door."
                           (p (svref pl i))
                           (light? (oddp (+ f r)))
                           (dests (remove-duplicates (mapcan (lambda (m) (when (= (first m) i) (list (second m)))) my-moves)))
+                          ;; castling made plain: the king's square names each castling move it has,
+                          ;; "target:rook-square", so both boards can light the two and take a tap on
+                          ;; the rook for the move
+                          (castles (mapcan (lambda (m)
+                                             (when (= (first m) i)
+                                               (case (third m)
+                                                 (:castle-k (list (format nil "~d:~d" (second m) (+ i 3))))
+                                                 (:castle-q (list (format nil "~d:~d" (second m) (- i 4)))))))
+                                           my-moves))
                           ;; public-28: the last move's two squares under an amber tint
                           (base (let ((sq (if light? "#f0d9b5" "#b58863")))
                                   (if (and last-mv (or (eql i (first last-mv)) (eql i (second last-mv))))
@@ -568,6 +577,7 @@ standard set, which every page fetches from the files door."
                            :data-k (if p (string (cs-kind-char p)) "")
                            :data-c (cond ((null p) "") ((eq (cs-color p) :white) "w") (t "b"))
                            :data-dests (format nil "~{~d~^ ~}" dests)
+                           :data-castle (when castles (format nil "~{~a~^ ~}" castles))
                            :style (format nil "cursor:~a;background:~a;~a"
                                           (if dests "grab" "pointer") bg
                                           ;; a piece giving check: a thin red outline (public-18b)
@@ -987,10 +997,13 @@ standard set, which every page fetches from the files door."
                            (:button :type "button" :id "chess-review-live-btn" :class "chess-review-live-btn"
                                     :onclick (the (gdl-ajax-call :function-key :review-live))
                                     "Back to live")))))
+            ;; a short message from the board (the Check pill moved to the bar in public-21), over
+            ;; the board in both views, where a hand on the board does not cover it; two lines
+            ;; tall always (the layout's #chess-local-msg), so the castling hint does not shift
+            ;; the board under the finger
+            (:p :id "chess-local-msg" :role "status" :style "color:#b91c1c;margin:0")
             ;; the flat board; hidden while the 3D board is shown in its place (public-16)
-            (:div :id "chess-2d-wrap" (str (the board-html)))
-            ;; a short message from the board (the Check pill moved to the bar in public-21)
-            (:p :id "chess-local-msg" :style "color:#b91c1c;margin:0;min-height:1.2em")))
+            (:div :id "chess-2d-wrap" (str (the board-html)))))
         (with-lhtml-string ()
           (:p :style "color:#666" (the seen) "Start a new table, then send its link to a friend."))))
    )

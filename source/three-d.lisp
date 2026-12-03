@@ -224,6 +224,8 @@
  (ps:var *ui* nil)
  (ps:var press nil)
  (ps:var dragged false)
+ ;; the selection the castling hint under the board was last set for
+ (ps:var hint-for nil)
  (ps:var pending-gone (array))
  (ps:var *vs* nil)
  (ps:var *pm* nil)
@@ -259,11 +261,26 @@
      (ps:chain document (query-selector-all ".chess-board td[data-sq]")
                (for-each (lambda (td)
                            (let ((i (parse-int (ps:chain td (get-attribute "data-sq")) 10))
-                                 (d (ps:chain td (get-attribute "data-dests"))))
+                                 (d (ps:chain td (get-attribute "data-dests")))
+                                 (c (ps:chain td (get-attribute "data-castle"))))
                              (setf (aref o i)
                                    (ps:create dests (if d (ps:chain d (split " ") (filter -boolean) (map -number)) (array))
+                                              ;; castling made plain: a king's castling moves, each
+                                              ;; (target rook-square), from the board's data-castle
+                                              castle (if c
+                                                         (ps:chain c (split " ") (filter -boolean)
+                                                                   (map (lambda (x) (ps:chain x (split ":") (map -number)))))
+                                                         (array))
                                               piece (if (ps:chain td (get-attribute "data-p")) t false)))))))
      o))
+ ;; the king's target when r is the rook of a castling move of the king on k, else -1: a click
+ ;; on that rook, or the king let go on it, castles
+ (defun castle-by (inf k r)
+   (let ((hit -1))
+     (when (and (not (eql k nil)) (not (eql k undefined)) (aref inf k))
+       (ps:chain (ps:@ (aref inf k) castle)
+                 (for-each (lambda (c) (when (eql (aref c 1) r) (setf hit (aref c 0)))))))
+     hit))
  (defun sq-x (i) (* (- (rem i 8) 3.5) *sq*))
  (defun sq-y (i) (* (- (floor (/ i 8)) 3.5) *sq*))
  (defun sq-at (x y)
@@ -653,6 +670,11 @@
          (break)))
      b))
  (defun go (f tt)
+   ;; the rook of a castling move as the target means that castling move
+   (let ((cd (castle-by (info) f tt)))
+     (when (>= cd 0) (setf tt cd)))
+   ;; a castle is said in words as it happens (the flat board's script holds the wording)
+   (when (ps:@ window chess-castle-note) (ps:chain window (chess-castle-note f tt)))
    (let ((b (find-mv-btn (+ f "-" tt))))
      (if b
          (go-btn b f tt)
@@ -686,7 +708,8 @@
            (set-sw (ps:@ *ui* lit sw) false)
            (let* ((inf (info))
                   (ok (and (not (eql over (ps:@ p from))) (aref inf (ps:@ p from))
-                           (>= (ps:chain (aref inf (ps:@ p from)) dests (index-of over)) 0)))
+                           (or (>= (ps:chain (aref inf (ps:@ p from)) dests (index-of over)) 0)
+                               (>= (castle-by inf (ps:@ p from) over) 0))))
                   (c (if ok (col 0.2 1 0.2) (col 1 0.15 0.1))))
              (setf (ps:@ *ui* lit mat diffuse-color) c (ps:@ *ui* lit mat emissive-color) c
                    (ps:@ *ui* lit tf translation) (vec (sq-x over) (sq-y over) 28))
@@ -718,7 +741,8 @@
                  (set-timeout (lambda () (setf dragged false)) 100)
                  (let ((inf (info)) (d (ps:@ p last)))
                    (when (and (not (eql d nil)) (not (eql d (ps:@ p from))) (aref inf (ps:@ p from))
-                              (>= (ps:chain (aref inf (ps:@ p from)) dests (index-of d)) 0))
+                              (or (>= (ps:chain (aref inf (ps:@ p from)) dests (index-of d)) 0)
+                                  (>= (castle-by inf (ps:@ p from) d) 0)))
                      (go (ps:@ p from) d))))))))
    (cb (ps:@ e ps) "trackPoint_changed"
        (lambda (tt)
@@ -751,8 +775,12 @@
            (let ((i (sq-of)))
              (when (>= i 0)
                (let ((inf (info)))
-                 (when (and (aref inf i) (ps:@ (aref inf i) dests length))
-                   (select i)))))))))
+                 (cond
+                   ;; the rook of a castling move of the selected king: the click castles
+                   ((>= (castle-by inf (ps:@ st selected) i) 0)
+                    (go (ps:@ st selected) i))
+                   ((and (aref inf i) (ps:@ (aref inf i) dests length))
+                    (select i))))))))))
  ))
    ;; section 4: setup: the pads, the markers, the ghost, the handle, the aim marker, the ring and the sky panel
    (cs-ps
@@ -1034,7 +1062,17 @@
                                (setf (ps:@ e ps enabled) pon (ps:@ e pen) pon))
                              (when on (ps:chain prox (push i)))))))
      (setf (ps:@ st proxies) (ps:chain prox (sort (lambda (a b) (- a b)))))
-     (let ((ds (if (not (eql (ps:@ st selected) nil)) (ps:@ (aref inf (ps:@ st selected)) dests) (array))))
+     ;; a selected king's castling rooks are lit with its targets, and the way to castle is said
+     ;; in words under the board (the flat board's script holds the wording)
+     (unless (eql hint-for (ps:@ st selected))
+       (setf hint-for (ps:@ st selected))
+       (when (ps:@ window chess-castle-hint)
+         (ps:chain window (chess-castle-hint (ps:@ st selected)))))
+     (let ((ds (if (not (eql (ps:@ st selected) nil))
+                   (ps:chain (ps:@ (aref inf (ps:@ st selected)) dests)
+                             (concat (ps:chain (ps:@ (aref inf (ps:@ st selected)) castle)
+                                               (map (lambda (c) (aref c 1))))))
+                   (array))))
        (dotimes (d 64)
          (let ((on (>= (ps:chain ds (index-of d)) 0)))
            (unless (eql (ps:@ (aref (ps:@ *ui* markers) d) on) on)
