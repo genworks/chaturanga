@@ -67,6 +67,12 @@ variables:
   # against (move the pin to take a newer one).  Fetched with the job's own token:
   # genworks/sky-textures has this project on its job-token allowlist.
   SKY_TEXTURES_REF: "609a179"
+  # What a deployment calls itself: its title (the source page, the installed
+  # app's name) and its one-line description.  The deploy job sends both with
+  # every deploy, so neither is typed by hand: main's deployment takes them as
+  # they are, any other branch's with the branch named after them.
+  APP_TITLE: "Chess"
+  APP_BLURB: "chess in several modes"
 
 .fetch-lab: &fetch-lab
   - rm -rf /tmp/chaturanga && cp -r "$CI_PROJECT_DIR" /tmp/chaturanga
@@ -130,6 +136,11 @@ cold-load:
 # the job keeps its own copy of the file, readable by the job's user alone,
 # as pl-deploy asks.
 #
+# --title, --blurb: what the deployment calls itself, sent with every deploy
+# (APP_TITLE and APP_BLURB above); a deploy that names a title gives it to a
+# deployment that already exists, so a title typed by hand at a first deploy
+# is replaced by this one at the next.
+#
 # --open: no private session is live in CI, so pl-deploy opens one first,
 # as the tokens' author.  It holds a hangar slot until the front ends it
 # idle (two hours after its last use); a second deploy by the same author
@@ -174,7 +185,17 @@ cold-load:
     - install -m 600 "$PL_DEPLOY_TOKEN" /tmp/pl/deploy.token
     - >-
       printf 'front = %s\ntoken-file = /tmp/pl/deploy.token\nwait = 180\n' "$PL_FRONT" > /tmp/pl/cli.conf
-    - bash /tmp/demos/prompt-lab/cli/pl-deploy /tmp/chaturanga.lisp --name "$CI_ENVIRONMENT_NAME" --open
+    # the title and the description: the app's own as `chess`; as `chess-devo`,
+    # "Chess (devo)" and the branch named in the description; a feature's the same way
+    - >-
+      case "$CI_ENVIRONMENT_NAME" in
+      chess) DEPLOY_TITLE="$APP_TITLE"; DEPLOY_BLURB="$APP_BLURB" ;;
+      *) DEPLOY_TITLE="$APP_TITLE (${CI_ENVIRONMENT_NAME#chess-})";
+      DEPLOY_BLURB="$APP_BLURB, the ${CI_ENVIRONMENT_NAME#chess-} branch" ;;
+      esac
+    - >-
+      bash /tmp/demos/prompt-lab/cli/pl-deploy /tmp/chaturanga.lisp --name "$CI_ENVIRONMENT_NAME"
+      --title "$DEPLOY_TITLE" --blurb "$DEPLOY_BLURB" --open
   artifacts:
     paths:
       - chaturanga.lisp          # the file that was deployed, for the record
