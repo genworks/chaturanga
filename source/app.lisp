@@ -4,9 +4,15 @@
 
 (in-package :chaturanga)
 
+(defparameter *cs-favicon-data-uri*
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23133024'/%3E%3Crect x='4' y='4' width='28' height='28' rx='8' fill='%231b4534'/%3E%3Crect x='32' y='32' width='28' height='28' rx='8' fill='%231b4534'/%3E%3Cpath fill='%23fbf6ec' stroke='%230b1e16' stroke-width='2' stroke-linejoin='round' d='M17 45C19 38 27 33 26 27L18 29C15 30 12 28 12 24L19 16L22 9L27 13L30 8L33 13C44 14 50 25 47 45Z'/%3E%3Crect x='16' y='45' width='32' height='4' rx='1.5' fill='%23d4a644'/%3E%3Cpath fill='%23fbf6ec' stroke='%230b1e16' stroke-width='1.5' d='M15 49L49 49L51 55C51 56 50 57 48 57L16 57C14 57 13 56 13 55Z'/%3E%3Ccircle cx='23' cy='19' r='2.1' fill='%23133024'/%3E%3C/svg%3E"
+  "Inline SVG favicon data URI for Chaturanga.")
+
 (define-object app (datastar-mixin prompt-lab:web-app)
   :input-slots
   ((title "Chess")
+   (favicon-type "image/svg+xml")
+   (favicon-path *cs-favicon-data-uri*)
    ;; the skies, the landing's picture of the 3D board, the sky tiles' sprite, the board's
    ;; textures, the pieces' meshes, (public-24) their texture atlases and the pieces as print
    ;; solids, shown to the browser by the lab's files door (at most 24 files and 10 MB a
