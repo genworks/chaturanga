@@ -62,7 +62,7 @@ variables:
   # The skies' library, a sibling project on this GitLab, at the commit this one is built
   # against (move the pin to take a newer one).  Fetched with the job's own token:
   # genworks/sky-textures has this project on its job-token allowlist.
-  SKY_TEXTURES_REF: "609a179"
+  SKY_TEXTURES_REF: "3176fad"
 
 .fetch-lab: &fetch-lab
   - rm -rf /tmp/chaturanga && cp -r "$CI_PROJECT_DIR" /tmp/chaturanga
