@@ -19,13 +19,10 @@
 ;;;;      form that needs one from a later file, a dependency nobody declared);
 ;;;;   3. the app published at /chaturanga and its page fetched from the image's own
 ;;;;      server: a whole page, the board's script and the 3D script in it;
-;;;;   4. the deployable single file made by build/handover.lisp and put through the
-;;;;      lab's admission checks (admit.lisp: no in-package form, no foreign
-;;;;      definitions, and a cold compile in a fresh package with no warnings), here
-;;;;      against the real prompt-lab:web-app rather than cold-ccl.lisp's stand-in;
+;;;;   4. (retired: the Prompt Lab handover file is no longer made here);
 ;;;;   5. with CHATURANGA_TESTS set, the tests (tests.lisp, chaturanga-tests:run-all):
 ;;;;      any test that fails, or none run, fails the job.  The pipeline sets it, so
-;;;;      its cold-load job is the gate a deploy waits for.
+;;;;      its cold-load job is the gate.
 ;;;;
 ;;;; With CREATE_ASD set, step 2 first runs (gdl:cl-lite DIR :create-asd-file? t), which
 ;;;; (re)writes chaturanga.asd from the .sexp files (the only way the .asd is ever made),
@@ -124,22 +121,9 @@
                (error "the page (~a characters) has no ~s" (length body) mark)))
            t)))
 
-;;; 4. The deployable single file and the lab's admission checks.
-(defparameter *handover* "/tmp/chaturanga-handover.lisp")
-
-(step! "the handover: made and admitted"
-       (lambda ()
-         (load (merge-pathnames "build/handover.lisp" *chaturanga-dir*))
-         (uiop:symbol-call :chaturanga-build :write-handover *handover* :root *chaturanga-dir*
-                           :commit (or (uiop:getenv "CI_COMMIT_SHA") "local")
-                           :library-commits (let ((c (uiop:getenv "SKY_TEXTURES_REF")))
-                                              (and c (list (cons "sky-textures" c)))))
-         (load (merge-pathnames "admit.lisp" *chaturanga-dir*))
-         (let ((r (uiop:symbol-call :chaturanga-admit :check *handover*)))
-           (format t "~&      ~s~%" r)
-           (unless (and (getf r :admitted) (null (getf r :warnings)))
-             (error "not admitted cleanly: ~s" r))
-           t)))
+;;; 4. The Prompt Lab handover file (build/handover.lisp, admit.lisp) is no longer
+;;; made here: nothing deploys it since Chess moved to the Games Room.  It can
+;;; still be made and checked by hand.
 
 ;;; 5. The tests, when asked for (the pipeline asks; a quick local cold load need not).
 (when (uiop:getenv "CHATURANGA_TESTS")

@@ -8,39 +8,37 @@
 
 # GitLab CI for genworks/chaturanga.
 #
-# Two stages:
+# One stage:
 #
 #   cold-load  THE GATE.  Load the system on a COLD Gendl image
-#              (genworks/gendl:devo-ccl, the image the Prompt Lab's VMs are
-#              built from), with the Prompt Lab under it; any warning or
-#              error fails.  Fetch the app's page from the image's own
-#              server.  Build the deployable single file (build/handover.lisp)
-#              and put it through the lab's admission checks (admit.lisp).
-#              Then run the tests (tests.lisp): any that fails, fails the job.
-#              All of it is ci/cold-load.lisp.
-#   deploy     The single file, built again at this commit, sent with
-#              pl-deploy: main as `chess` (a release), devo as `chess-devo`,
-#              a feature branch as `chess-<branch>` on request.  It waits for
-#              cold-load and for nothing else.
+#              (genworks/gendl:devo-ccl) with the Prompt Lab under it (the
+#              page object is a prompt-lab:web-app); any warning or error
+#              fails.  Fetch the app's page from the image's own server.
+#              Then run the tests (tests.lisp): any that fails, fails the
+#              job.  All of it is ci/cold-load.lisp.
+#
+# NO DEPLOY HERE.  Chess is served by the Games Room (gw/apps games-room),
+# which builds Chaturanga into a saved image of its own at a pinned
+# commit; that image is what goes live at chess.gen.works.  This pipeline
+# used to send a single-file build to the Prompt Lab with pl-deploy (main
+# as `chess`, devo as `chess-devo`); those jobs are retired.  The single
+# file can still be made and checked by hand (build/handover.lisp,
+# admit.lisp).
 #
 # NOT A GATE HERE: the browser regression (a headless Chromium driving two
 # players through the flat board, the 3D board and the headset view; about
 # 45 minutes).  Its rig is not in this repository, so this pipeline cannot
 # run it, and a job that only pretended to would be worse than none.  It is
-# run on a development host, against a live server, BEFORE a release is
-# merged to main; devo deploys on the gate above alone.  To run here it
-# needs: the rig (its driver, the specs, the phone check) moved into test/;
-# an image with node and Chromium (SwiftShader for the 3D board); the app
-# served from the cold image as a service, at an address the specs take
-# from a variable.  When that is done it becomes a job between the two
-# stages, and deploy waits for it too.
+# run on a development host, against a live server, before a release is
+# merged to main.  To run here it needs: the rig (its driver, the specs,
+# the phone check) moved into test/; an image with node and Chromium
+# (SwiftShader for the 3D board); the app served from the cold image as a
+# service, at an address the specs take from a variable.
 #
 # Runner: the amd64 DOCKER executor (tag "amd64-docker"); every job runs
 # inside its image as the image's own user.
 
-# A branch's push starts a pipeline; a tag starts none.  A release is the
-# merge to main that `git flow release finish` (or `hotfix finish`) makes,
-# and that merge deploys; the tag is the record.
+# A branch's push starts a pipeline; a tag starts none.
 workflow:
   rules:
     - if: $CI_COMMIT_TAG
@@ -49,30 +47,20 @@ workflow:
 
 stages:
   - cold-load
-  - deploy
 
 variables:
   GIT_DEPTH: "1"
   # The Prompt Lab lives in the demos repository, and depends on Monocle,
   # a repository of its own.  Each is fetched as an archive (the image
   # carries curl and tar, not git) at a PINNED commit, as the skies' library
-  # is below: a change on either's branch cannot stall this pipeline, and the
-  # gate admits the file against the lab the deployments run on, not a newer one.
-  # Moving a pin is a commit here, made on purpose: to the commits a deployment's
-  # own source page names for demos and monocle (/prompt-lab/d/<name>/source),
-  # when the lab the deployments run on is rebuilt; pl-deploy comes from DEMOS_REF.
+  # is below, so a change on either's branch cannot stall this pipeline.
+  # Moving a pin is a commit here, made on purpose.
   DEMOS_REF: "3b4d5acfbb14ecf12de2dbcdead43627553c393a"
   MONOCLE_REF: "1723fd9377d9ac7a6f15498b4e925a4b413f1f96"
   # The skies' library, a sibling project on this GitLab, at the commit this one is built
   # against (move the pin to take a newer one).  Fetched with the job's own token:
   # genworks/sky-textures has this project on its job-token allowlist.
   SKY_TEXTURES_REF: "609a179"
-  # What a deployment calls itself: its title (the source page, the installed
-  # app's name) and its one-line description.  The deploy job sends both with
-  # every deploy, so neither is typed by hand: main's deployment takes them as
-  # they are, any other branch's with the branch named after them.
-  APP_TITLE: "Chess"
-  APP_BLURB: "chess in several modes"
 
 .fetch-lab: &fetch-lab
   - rm -rf /tmp/chaturanga && cp -r "$CI_PROJECT_DIR" /tmp/chaturanga
@@ -107,152 +95,13 @@ cold-load:
       CHATURANGA_DIR=/tmp/chaturanga SKY_TEXTURES_DIR=/tmp/sky-textures DEMOS_DIR=/tmp/demos MONOCLE_DIR=/tmp/monocle
       ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/ci/cold-load.lisp
 
-# Deploy: build the single file at this commit and send it with pl-deploy,
-# to the deployment of the branch's environment (the user's decisions of
-# 2026-12-02):
-#
-#   main       a release: the merge to main that `git flow release finish`
-#              makes (it also tags the version; the tag is the record, the
-#              merge the trigger).  Deployed automatically as `chess`,
-#              https://chess.gen.works.  The browser regression is run on
-#              a development host before that merge (see the head of this
-#              file).
-#   devo       every push.  Deployed automatically as `chess-devo`,
-#              https://chess-devo.gen.works.  The front keeps a branch
-#              deployment in test mode always (no live money); chess takes
-#              no tolls in any case.
-#   feature/*  only on request (a manual job), as `chess-<branch>`, stopped
-#              after 7 days idle.  Each such deployment needs its own token.
-#
-# The credential: one command-line token per deployment (pltok_..., it
-# deploys that deployment alone and the front keeps only its hash).  In the
-# project's CI settings, ONE variable name with one value per environment:
-# PL_DEPLOY_TOKEN, type FILE, masked, protected, environment scope `chess`
-# for main's token and `chess-devo` for devo's.  Protected variables reach
-# protected branches only: main and devo are both protected.  The Prompt
-# Lab's launch script (prompt-lab/cli/pl-launch in the demos repository)
-# made the tokens and set these variables, and PL_FRONT beside them.  The
-# token is never printed: pl-deploy hands it to curl on standard input, and
-# the job keeps its own copy of the file, readable by the job's user alone,
-# as pl-deploy asks.
-#
-# --title, --blurb: what the deployment calls itself, sent with every deploy
-# (APP_TITLE and APP_BLURB above); a deploy that names a title gives it to a
-# deployment that already exists, so a title typed by hand at a first deploy
-# is replaced by this one at the next.
-#
-# --open: no private session is live in CI, so pl-deploy opens one first,
-# as the tokens' author.  It holds a hangar slot until the front ends it
-# idle (two hours after its last use); a second deploy by the same author
-# inside that time finds it open and uses it, so a devo deploy and a
-# release close together open one session, not two.  The front allows a
-# fixed number of opens a day from one address.
-#
-# The files (skies, textures, the pieces' meshes) are not in this
-# repository.  Without --files a deployment keeps the files it has, which
-# is right for a commit that changes code alone; a new deployment (each
-# feature's first) is given its files once by hand, pl-deploy with --files.
-# NOTHING HERE CHECKS that a deployment's files fit the commit: a commit
-# that changes the pieces (solids.lisp) or adds a file must be deployed
-# once by hand with --files, or the page shows the old meshes with the new
-# code.  See the open points.
-.deploy: &deploy
-  stage: deploy
-  image: genworks/gendl:devo-ccl
-  tags:
-    - amd64-docker
-  needs: ["cold-load"]
-  variables:
-    # set in the project's CI settings, not here:
-    #   PL_FRONT          the private front's public address        (variable)
-    #   PL_DEPLOY_TOKEN   the environment's command-line token      (FILE, masked,
-    #                     protected, scoped to the job's environment)
-    GIT_DEPTH: "1"
-    PL_DEPLOY_CONF: /tmp/pl/cli.conf
-  script:
-    - *fetch-lab
-    - cd /opt/gendl
-    - >-
-      SKY_TEXTURES_DIR=/tmp/sky-textures ./gdl/program/gdl-ccl -n -b --load /tmp/chaturanga/build/handover.lisp
-      --eval "(chaturanga-build:write-handover \"/tmp/chaturanga.lisp\" :commit \"$CI_COMMIT_SHA\" :library-commits '((\"sky-textures\" . \"$SKY_TEXTURES_REF\")))"
-      --eval "(uiop:quit 0)"
-    - test -s /tmp/chaturanga.lisp
-    # the file that is deployed, kept as the job's artifact when the project directory takes it
-    - >-
-      cp /tmp/chaturanga.lisp "$CI_PROJECT_DIR/chaturanga.lisp"
-      || echo "no artifact kept (the project directory is not this user's to write)"
-    - rm -rf /tmp/pl && mkdir -m 700 /tmp/pl
-    - install -m 600 "$PL_DEPLOY_TOKEN" /tmp/pl/deploy.token
-    - >-
-      printf 'front = %s\ntoken-file = /tmp/pl/deploy.token\nwait = 180\n' "$PL_FRONT" > /tmp/pl/cli.conf
-    # the title and the description: the app's own as `chess`; as `chess-devo`,
-    # "Chess (devo)" and the branch named in the description; a feature's the same way
-    - >-
-      case "$CI_ENVIRONMENT_NAME" in
-      chess) DEPLOY_TITLE="$APP_TITLE"; DEPLOY_BLURB="$APP_BLURB" ;;
-      *) DEPLOY_TITLE="$APP_TITLE (${CI_ENVIRONMENT_NAME#chess-})";
-      DEPLOY_BLURB="$APP_BLURB, the ${CI_ENVIRONMENT_NAME#chess-} branch" ;;
-      esac
-    - >-
-      bash /tmp/demos/prompt-lab/cli/pl-deploy /tmp/chaturanga.lisp --name "$CI_ENVIRONMENT_NAME"
-      --title "$DEPLOY_TITLE" --blurb "$DEPLOY_BLURB" --open
-  artifacts:
-    paths:
-      - chaturanga.lisp          # the file that was deployed, for the record
-    expire_in: 30 days
-
-deploy-main:
-  <<: *deploy
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-  environment:
-    name: chess
-    url: https://chess.gen.works
-  resource_group: chess          # two releases never race
-
-deploy-devo:
-  <<: *deploy
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "devo"'
-  environment:
-    name: chess-devo
-    url: https://chess-devo.gen.works
-  resource_group: chess-devo
-
-deploy-feature:
-  <<: *deploy
-  rules:
-    - if: '$CI_COMMIT_BRANCH =~ /^feature\//'
-      when: manual
-  environment:
-    name: chess-$CI_COMMIT_REF_SLUG
-    auto_stop_in: 7 days
-  resource_group: chess-$CI_COMMIT_REF_SLUG
-
-# SETTLED when this file was switched on (2026-12-02):
-#
-# - The two tokens and PL_FRONT are set as CI variables, and main and devo
-#   are protected (pl-launch did all of it).  `chess` and `chess-devo` both
-#   exist as deployments and hold their files.
-# - genworks/sky-textures has this project on its job-token allowlist.
-# - The front's address is a public one, so a job reaches it as it reaches
-#   the archives above; pl-deploy asks the front and the session it names,
-#   and nothing private.
-# - The gate is the cold-load job with the tests in it; the browser
-#   regression is a development-host step before a release (the head of
-#   this file).
-#
 # STILL OPEN:
 #
-# 1. The files are kept on the deployment and nothing checks that they fit
-#    the commit.  Either the pipeline carries them (the pieces' meshes made
-#    in the job from solids.lisp, the images fetched from where they are
-#    kept, sent with --files), or the job compares the three piece files
-#    the commit makes with the ones the deployment serves and refuses a
-#    deploy when they differ.
+# 1. The files the 3D board serves (the board and table textures, the
+#    pieces' meshes and print solids) are not in this repository, and
+#    nothing here checks that the files a build is given fit the commit:
+#    a commit that changes the pieces (solids.lisp) needs its meshes made
+#    again (print-files.lisp for the print solids).
 # 2. The browser regression in this pipeline (the head of this file).
-# 3. A feature deployment: its token is made when one is asked for, and
-#    feature branches are not protected, so its token cannot be a protected
-#    variable unless feature/* is made a protected pattern.
-# 4. A deploy straight from CI, with no private session opened for it, once
-#    the front takes one.
+# 3. The project's CI settings still hold PL_DEPLOY_TOKEN (per environment)
+#    and PL_FRONT from the retired deploy jobs; nothing here reads them now.
