@@ -13,8 +13,10 @@
 #   cold-load  THE GATE.  Load the system on a COLD Gendl image
 #              (genworks/gendl:devo-ccl) with the Prompt Lab under it (the
 #              page object is a prompt-lab:web-app); any warning or error
-#              fails.  Fetch the app's page from the image's own server.
-#              Then run the tests (tests.lisp): any that fails, fails the
+#              fails.  Check the 3D board's files in assets/: all there,
+#              and the pieces' meshes and print solids made from this
+#              commit's pieces.  Fetch the app's page from the image's own
+#              server.  Then run the tests (tests.lisp): any that fails, fails the
 #              job.  All of it is ci/cold-load.lisp.
 #
 # NO DEPLOY HERE.  Chess is served by the Games Room (gw/apps games-room),
@@ -97,11 +99,6 @@ cold-load:
 
 # STILL OPEN:
 #
-# 1. The files the 3D board serves (the board and table textures, the
-#    pieces' meshes and print solids) are not in this repository, and
-#    nothing here checks that the files a build is given fit the commit:
-#    a commit that changes the pieces (solids.lisp) needs its meshes made
-#    again (print-files.lisp for the print solids).
-# 2. The browser regression in this pipeline (the head of this file).
-# 3. The project's CI settings still hold PL_DEPLOY_TOKEN (per environment)
+# 1. The browser regression in this pipeline (the head of this file).
+# 2. The project's CI settings still hold PL_DEPLOY_TOKEN (per environment)
 #    and PL_FRONT from the retired deploy jobs; nothing here reads them now.

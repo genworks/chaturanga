@@ -104,6 +104,27 @@
            (when missing (error "missing: ~{~a~^, ~}" missing))
            t)))
 
+;;; 2c. The 3D board's files: every file the page names is in assets/, and the pieces'
+;;; meshes and print solids there are what this commit's pieces make (piece-files.lisp,
+;;; print-files.lisp): a commit that changes a piece carries its files made again.
+(step! "the 3D board's files"
+       (lambda ()
+         (let* ((assets (merge-pathnames "assets/" *chaturanga-dir*))
+                (sym (lambda (n) (symbol-value (uiop:find-symbol* n :chaturanga))))
+                (names (append (funcall sym "*CS-BOARD-FILES*") (funcall sym "*CS-PIECE-TEX-FILES*")
+                               (mapcar #'cdr (funcall sym "*CS-PIECE-FILES*"))
+                               (list (funcall sym "*CS-PRINT-FILE*") "chess-3d.jpg")))
+                (missing (remove-if (lambda (f) (probe-file (merge-pathnames f assets))) names)))
+           (when missing (error "missing from assets/: ~{~a~^, ~}" missing))
+           (load (merge-pathnames "piece-files.lisp" *chaturanga-dir*))
+           (let ((r (uiop:symbol-call :chaturanga :cs-check-piece-files assets)))
+             (unless (eq r t) (error "the pieces' meshes are not this commit's: ~s" r)))
+           (load (merge-pathnames "print-files.lisp" *chaturanga-dir*))
+           (unless (uiop:symbol-call :chaturanga :cs-check-print-file assets)
+             (error "the print solids are not this commit's"))
+           (format t "~&      ~d files, the meshes and the print solids current~%" (length names))
+           t)))
+
 ;;; 3. The page, from this image's own server.
 (defun http-port ()
   (or (and (boundp 'gwl:*http-port*) (integerp gwl:*http-port*) gwl:*http-port*)

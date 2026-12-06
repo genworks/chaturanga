@@ -16,7 +16,10 @@
 
 (in-package :gdl-user)
 
-(defparameter *hlrp-pieces* "/projects/tmp-shots/chess-lab/sky-atlas-25/pieces-fine.json")
+(defparameter *hlrp-pieces*
+  (merge-pathnames "assets/pieces-fine.json"
+                   (make-pathname :name nil :type nil :version nil
+                                  :defaults (or *load-truename* *default-pathname-defaults*))))
 
 (define-object hlrp-mesh (ifs-output-mixin base-object)
   :input-slots (polygons-for-ifs (crease-angle (* 30 (/ pi 180)))))

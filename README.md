@@ -65,14 +65,20 @@ product, never committed:
 
 ## The pieces' files
 
-The page loads the skies, the board and piece textures and the
-pieces' meshes from the deployment's files.  The skies come from
-genworks/sky-textures; the rest are kept outside this repository; `piece-files.lisp` writes the meshes from
-`solids.lisp`, and `hlr-pieces.lisp` and `heads-pieces.lisp` draw the
-flat board's CAD HLR and Heads pieces from them.
+The page loads the skies, the board and piece textures, the pieces'
+meshes and the print solids from `/chaturanga-files/`.  The skies come
+from genworks/sky-textures; the rest are in `assets/`: the board and
+table textures, the pieces' texture atlases, `pieces-fine.json` and
+`pieces-coarse.json` (written by `piece-files.lisp` from `solids.lisp`),
+`pieces-print.json` (the closed solids a visitor's STL is written from,
+by `print-files.lisp`) and `chess-3d.jpg`.  `hlr-pieces.lisp` and
+`heads-pieces.lisp` draw the flat board's CAD HLR and Heads pieces from
+the meshes.  A commit that changes a piece writes its meshes and print
+solids again; the CI gate refuses one that does not.
 
 ## CI
 
-`.gitlab-ci.yml` is a draft and switched off.  `ci/cold-load.lisp` is
-its first job, and runs by hand in a fresh `genworks/gendl:devo-ccl`
-container (its header says how).
+`.gitlab-ci.yml` runs `ci/cold-load.lisp` in a fresh
+`genworks/gendl:devo-ccl` container: the cold load, the skies' and the
+3D board's files, the page and the tests.  Nothing deploys from here;
+the Games Room builds Chess into its own saved image.

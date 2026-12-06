@@ -28,10 +28,10 @@
 
 (gwl:publish-gwl-app "/chaturanga" (intern "APP" :chaturanga))
 
-;; The skies, in-house: the app's cs-sky-url falls back to this folder when it is not
-;; compiled in a lab session or deployment (where the lab's files door serves them).  The
-;; folder is also what a deploy sends: pl-deploy --files /projects/tmp-shots/chess-lab/sky-atlas
-;; (one <set>-sky.jpg a set: a deployment carries at most 10 files and 8 MB)
+;; The 3D board's files, in-house: the app's cs-sky-url falls back to /chaturanga-files/ when it
+;; is not compiled in a lab session or deployment, and that prefix serves assets/ beside this
+;; file (the textures, the pieces' meshes and atlases, the print solids); the Games Room build
+;; serves the same folder there.
 ;; the server keeps an exact entry for each file it has served from a directory, which outlives a
 ;; change of folder (public-25: the old sky-atlas-24 pieces-fine.json went on being served after
 ;; the move to sky-atlas-25): drop those first, so every file comes from the folder named below
@@ -43,6 +43,9 @@
                exact)
       (dolist (k stale) (remhash k exact)))))
 (net.aserve:publish-directory :prefix "/chaturanga-files/"
-                              :destination "/projects/tmp-shots/chess-lab/sky-atlas-25/")
+                              :destination (namestring
+                                            (merge-pathnames "assets/"
+                                                             (make-pathname :name nil :type nil :version nil
+                                                                            :defaults (or *load-truename* "/projects/gw/chaturanga/")))))
 ;; the skies and their thumbnails from the sky-textures library, as exact entries ahead of the folder
 (uiop:symbol-call :sky-textures :publish-skies "/chaturanga-files/")

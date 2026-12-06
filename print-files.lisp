@@ -28,6 +28,12 @@
 
 (in-package :chaturanga)
 
+(defvar *cs-assets-dir*
+  (merge-pathnames "assets/" (make-pathname :name nil :type nil :version nil
+                                             :defaults (or *load-truename* *default-pathname-defaults*)))
+  "The repository's assets/ folder: the 3D board's textures, the pieces' meshes and texture
+atlases and the print solids, the files the page fetches.  The in-house tools write here.")
+
 (defparameter *cs-print-scale* 0.08d0
   "Millimeters of print per millimeter of the park set: a king of 100 mm.")
 
@@ -220,7 +226,7 @@ vertices in microns (x y z ...) and its triangles (a b c ...)."
                      first kind (third (getf (getf report :check) :size)) points tris))
     (format o "}}")))
 
-(defun cs-check-print-file (&optional (dir "/projects/tmp-shots/chess-lab/sky-atlas-25/"))
+(defun cs-check-print-file (&optional (dir *cs-assets-dir*))
   "T when *cs-print-file* under DIR is what cs-write-print-files writes now (a deploy must not
 carry solids older than its pieces)."
   (let ((path (merge-pathnames *cs-print-file* dir)))
@@ -231,7 +237,7 @@ carry solids older than its pieces)."
                       (subseq s 0 (read-sequence s i)))))
          t)))
 
-(defun cs-write-print-files (&optional (dir "/projects/tmp-shots/chess-lab/sky-atlas-25/")
+(defun cs-write-print-files (&optional (dir *cs-assets-dir*)
                                        (stl-dir "/projects/tmp-shots/chess-lab/print-stl/"))
   "Write *cs-print-file* under DIR (cs-print-json), and each solid as chaturanga-<name>.stl
 under STL-DIR when one is given.  A kind that is not closed is an error and nothing is
