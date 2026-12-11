@@ -873,6 +873,100 @@
            (and (search ".chess-hl-move::after{content:'';position:absolute;left:50%;top:50%;width:38%;height:38%" css)
                 (search "background:rgba(20,85,30,.78)" css) t))))
 
+;;; The STL in the page's own shape: what a piece takes of a shape, the solid closed at the
+;;; sliders' corners, its height and the bishop's cut following the shape, the door that makes
+;;; and keeps it, the page's print field and section, and the scripts and words that use them.
+(defun test-print-shapes ()
+  (let ((sh (chaturanga::cs-clean-shape "h105g100m8q8b24p100k120")))
+    (check "print-shape-knight-takes-the-height" (equal (chaturanga::cs-print-shape #\N sh) '(:height 105)))
+    (check "print-shape-king-takes-its-cross" (equal (chaturanga::cs-print-shape #\K sh) '(:height 105 :cross 120)))
+    (check "print-shape-rook-takes-its-battlements" (equal (chaturanga::cs-print-shape #\R sh) '(:height 105 :merlons 8)))
+    (check "print-shape-standard-is-nil" (null (chaturanga::cs-print-shape #\B (chaturanga::cs-clean-shape "m8k120"))))
+    (check "print-stl-names" (and (string= (chaturanga::cs-print-stl-name #\K sh) "chaturanga-king-h105k120.stl")
+                                  (string= (chaturanga::cs-print-stl-name #\K nil) "chaturanga-king.stl"))))
+  ;; every kind one closed shell at the sliders' corners
+  (dolist (text '("h85g85m4q5b12p80k70" "h120g120m8q12b36p125k140"))
+    (let ((sh (chaturanga::cs-clean-shape text)))
+      (dolist (k '(#\K #\Q #\R #\B #\N #\P))
+        (check (format nil "print-closed-~a-~a" k text)
+               (chaturanga::cs-print-closed?
+                (getf (nth-value 3 (chaturanga::cs-print-solid k :shape sh)) :check))))))
+  ;; the height follows the shape
+  (flet ((height (k &optional shape)
+           (third (getf (getf (nth-value 3 (chaturanga::cs-print-solid k :shape shape)) :check) :size))))
+    (check "print-height-follows" (< (abs (- (height #\K '(:height 120)) (* 1.2 (height #\K)))) 0.05)))
+  ;; the bishop's cut is where the piece's own is, in any shape: the walls of the cut the 3D view
+  ;; draws (bp-mitre-cut's, through the piece's xf) lie on the planes of the slab the print
+  ;; solid is cut by (corners 0 2 4 the lower plane, 1 3 5 the upper), and the print solid's
+  ;; own cut has its walls on those planes
+  (dolist (text '("h120g85b36" "h85g120b12"))
+    (let* ((sh (chaturanga::cs-clean-shape text))
+           (piece (apply #'make-object 'chaturanga::staunton-bishop :square-size 600 :white? t
+                         (chaturanga::cs-shape-args #\B sh)))
+           (slab (chaturanga::cs-print-mitre-slab :width (the-object piece chaturanga::cut-width)
+                                                  :girth-factor (the-object piece chaturanga::girth-factor)
+                                                  :height-factor (the-object piece chaturanga::height-factor)))
+           (vs (the-object slab geom-base::vertices))
+           (walls (subseq (second (the-object piece chaturanga::cut)) 0 2))
+           (points (nth-value 1 (chaturanga::cs-print-solid #\B :shape sh))))
+      (flet ((off (p a b c)
+               (let* ((pa (svref vs a))
+                      (n (cross-vectors (subtract-vectors (svref vs b) pa) (subtract-vectors (svref vs c) pa))))
+                 (abs (/ (dot-vectors n (subtract-vectors p pa)) (length-vector n))))))
+        (check (format nil "print-bishop-cut-follows-~a" text)
+               (every (lambda (wall corners)
+                        (every (lambda (p)
+                                 (< (apply #'off (chaturanga::bp* chaturanga::*cs-print-scale*
+                                                                  (the-object piece (chaturanga::xf p)))
+                                           corners)
+                                    0.01))
+                               (coerce (first wall) 'list)))
+                      walls '((0 2 4) (1 3 5))))
+        (check (format nil "print-bishop-solid-cut-~a" text)
+               (every (lambda (corners)
+                        (>= (count-if (lambda (q)
+                                        (< (apply #'off (make-point (* 0.001 (first q)) (* 0.001 (second q))
+                                                                    (* 0.001 (third q)))
+                                                  corners)
+                                           0.002))
+                                      points)
+                            10))
+                      '((0 2 4) (1 3 5)))))))
+  ;; the door: one kind's text, kept and not made again for a shape that differs only in what
+  ;; the piece does not take; nothing for the standard piece or a character that is no piece
+  (let ((chaturanga::*cs-print-cache* nil))
+    (let* ((made chaturanga::*cs-print-made*)
+           (j1 (chaturanga::cs-print-kind-json #\B (chaturanga::cs-clean-shape "h110b32")))
+           (j2 (chaturanga::cs-print-kind-json #\B (chaturanga::cs-clean-shape "h110b32m8"))))
+      (check "print-door-one-kind"
+             (and j1 (search "{\"units\":\"micron\",\"kinds\":{\"B\":{\"h\":" j1) (null (search "\"K\":" j1)) t))
+      (check "print-door-kept" (and j1 (eq j1 j2) (= chaturanga::*cs-print-made* (1+ made))))
+      (check "print-door-standard-nil" (null (chaturanga::cs-print-kind-json #\B (chaturanga::cs-clean-shape "m8"))))
+      (check "print-door-not-a-piece" (null (chaturanga::cs-print-kind-json #\Z (chaturanga::cs-clean-shape "h110")))))
+    ;; the page: the print field's text back as the key, the file's name, the solid's text escaped
+    (let ((pg (make-object 'chaturanga::app)))
+      (check "print-page-empty" (search "data-json=\"\"" (the-object pg chaturanga::my-print-html)))
+      (the-object pg chaturanga::print-control (set-slot! :value "Bh110g100m6q8b24p100k100"))
+      (let ((html (the-object pg chaturanga::my-print-html)))
+        (check "print-page-key" (search "data-key=\"Bh110g100m6q8b24p100k100\"" html))
+        (check "print-page-name" (search "data-name=\"chaturanga-bishop-h110.stl\"" html))
+        (check "print-page-json-escaped"
+               (and (search "&quot;B&quot;:{&quot;h&quot;:" html) (null (search "\"kinds\"" html)) t)))
+      (the-object pg chaturanga::print-control (set-slot! :value "Kh100g100m8q8b24p100k100"))
+      (check "print-page-standard-piece-empty" (search "data-json=\"\"" (the-object pg chaturanga::my-print-html)))
+      (the-object pg chaturanga::print-control (set-slot! :value "<b>h110"))
+      (let ((html (the-object pg chaturanga::my-print-html)))
+        (check "print-page-odd-field" (and (search "data-json=\"\"" html) (null (search "<b>" html)) t)))))
+  ;; the STL button's script asks the server for the shape the 3D view shows; the menu says so
+  (let ((js3d chaturanga::*cs-3d-js*)
+        (body (the-object (make-object 'chaturanga::app) chaturanga::body)))
+    (check "print-script-asks-the-server"
+           (and (search "chess-my-print" js3d) (search "#chess-print-field input" js3d)
+                (search "chess-my-pieces" js3d) t))
+    (check "print-menu-says-so"
+           (and (search "for your 3D view and the STL download" body)
+                (null (search "STL files keep the standard shapes" body)) t))))
+
 (defun run-all ()
   (let ((*pass* 0) (*fail* 0) (*failures* nil)
         (t0 (get-internal-real-time)))
@@ -884,6 +978,7 @@
     (test-security)
     (test-cad-meshes)
     (test-piece-shapes)
+    (test-print-shapes)
     (test-xr-and-audio)
     (test-clocks)
     (test-clock-pauses)

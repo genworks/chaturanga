@@ -306,7 +306,7 @@
               (:div :class "chess-row"
                 (:button :type "button" :id "chess-shape-reset" "Standard shapes"))
               (:p :class "chess-note"
-                  "Your 3D view only: the server models the pieces again in the shape you set. The flat board and the STL files keep the standard shapes."))
+                  "The server models the pieces again in the shape you set, for your 3D view and the STL download (More). The flat board keeps the standard shapes."))
             (:details :class "chess-group"
               (:summary "More")
               (:div :class "chess-label" "3D-printable STL (mm)")
@@ -323,6 +323,8 @@
                 (:button :type "button" :id "chess-stl-btn" :data-print (cs-amp (cs-sky-url *cs-print-file*))
                          :onclick "window.chessDownloadStl&&window.chessDownloadStl(document.getElementById('chess-stl-kind').value,this)"
                          "Download piece STL"))
+              (:p :class "chess-note"
+                  "Sizes are the standard set's. With piece shapes of your own in the 3D view, the STL is the piece in that shape.")
               ;; public-22: how often this server re-synced a stale board (heal-board!)
               (:p :class "chess-note" "Board re-syncs on this server: " (:span :id "chess-heals" "0"))
               ;; for a headset's reading: what the page's 3D runs on, and the lighting to try (public-14)
@@ -398,7 +400,10 @@
       (:div :id "chess-detail-field"
         (str (the (param-field "3D detail" (the detail-control)))))
       (:div :id "chess-shape-field"
-        (str (the (param-field "Piece shapes" (the shape-control)))))))
+        (str (the (param-field "Piece shapes" (the shape-control)))))
+      ;; the piece the STL button asks for in the page's own shape (three-d.lisp's print-shaped)
+      (:div :id "chess-print-field"
+        (str (the (param-field "Print" (the print-control)))))))
    (view3d-html
     ;; the 3D card stays in the page; this section only shows or hides it and the size menu
     (if (and (the show-3d-control value) (not (the watch-3d-blocked)))
@@ -465,13 +470,31 @@ standard set, which every page fetches from the files door."
         (:div :id "chess-my-pieces" :style "display:none"
               :data-key (if shape (format nil "~a-~:[fine~;coarse~]" (cs-shape-key shape) coarse?) "")
               :data-json (if shape (cs-esc (cs-piece-json (if coarse? :coarse :fine) shape)) "")))))
+   (my-print-html
+    ;; the piece the page last asked to print in its own shape, as the STL button's script reads
+    ;; it (three-d.lisp's print-shaped): the print field holds a kind letter and the shape's text
+    ;; (the my-pieces key's, Kh100g100m6q8b24p100k120); data-key gives the field back, data-name
+    ;; the file's name, data-json cs-print-kind-json's text.  The json is empty while the field
+    ;; is, for an odd field, and for a shape that leaves that piece standard (the script writes
+    ;; that one from the print file)
+    (let* ((text (the print-control value))
+           (text (if (and (stringp text) (<= (length text) 40)) text ""))
+           (kind (and (plusp (length text)) (char text 0)))
+           (shape (and kind (cs-clean-shape (subseq text 1))))
+           (json (and kind (cs-print-kind-json kind shape))))
+      (with-lhtml-string ()
+        (:div :id "chess-my-print" :style "display:none"
+              :data-key (cs-esc text)
+              :data-name (if json (cs-print-stl-name kind shape) "")
+              :data-json (if json (cs-esc json) "")))))
    (view3d-card
     ;; the card's own frame, its heading a section so it follows the size menu
     (with-lhtml-string ()
       (:div :class "bg-white rounded-lg shadow-lg overflow-hidden mb-8"
         (:div :class "px-6 py-4 bg-gray-50 border-b border-gray-200"
           (str (the view3d-head-section div))
-          (str (the my-pieces-section div)))
+          (str (the my-pieces-section div))
+          (str (the my-print-section div)))
         (:div :class "p-2 relative" :style "height:min(76vh,max(680px,calc(var(--sq)*8.6)));"
           (str (the viewport-area div))))))
    (name-form
@@ -1505,6 +1528,9 @@ standard set, which every page fetches from the files door."
    (shape-control :type 'text-form-control
                   :default "" :domain :string :ajax-submit-on-change? t)
    (my-pieces-section :type 'base-html-div :inner-html (the my-pieces-html))
+   (print-control :type 'text-form-control
+                  :default "" :domain :string :ajax-submit-on-change? t)
+   (my-print-section :type 'base-html-div :inner-html (the my-print-html))
    ;; public-21: the bar's status and the menu's moves
    (status-section :type 'base-html-div :inner-html (the status-html))
    (moves-section :type 'base-html-div :inner-html (the moves-html))

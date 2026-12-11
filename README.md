@@ -22,10 +22,10 @@ A cl-lite codebase.  The files in `source/`, in the order
 | `position.lisp` | a position as a tree of Gendl objects, and the game |
 | `table.lisp` | the shared table: seats, locks, the search slots, the registry |
 | `experiment.lisp` | computer against computer: games, records, PGN |
-| `solids.lisp` | the 3D pieces as NURBS solids and their mesh generator |
+| `solids.lisp` | the 3D pieces as NURBS solids, their mesh generator, and the closed solids for printing |
 | `flat-board.lisp` | the flat board: piece drawings and its script |
 | `three-d.lisp` | the 3D board and the headset: its script, piece textures |
-| `doors.lisp` | the files the page fetches: skies, textures, meshes |
+| `doors.lisp` | the files the page fetches: skies, textures, meshes; a piece's print solid in a page's own shape |
 | `page.lisp` | the page's parts: landing, Games list, bar, menu, scripts |
 | `app.lisp` | the app object, the one form that names the Prompt Lab |
 
@@ -71,7 +71,11 @@ from genworks/sky-textures; the rest are in `assets/`: the board and
 table textures, the pieces' texture atlases, `pieces-fine.json` and
 `pieces-coarse.json` (written by `piece-files.lisp` from `solids.lisp`),
 `pieces-print.json` (the closed solids a visitor's STL is written from,
-by `print-files.lisp`) and `chess-3d.jpg`.  `hlr-pieces.lisp` and
+by `print-files.lisp`) and `chess-3d.jpg`.  A visitor whose 3D view shows
+the pieces in a shape of their own (the Piece shapes sliders) gets the
+STL in that shape: the server makes that piece's solid when the page
+asks (`cs-print-kind-json`), joining its patches with Manifold, so the
+server's image must carry Manifold's library (`libmanifoldc.so.3`).  `hlr-pieces.lisp` and
 `heads-pieces.lisp` draw the flat board's CAD HLR and Heads pieces from
 the meshes.  A commit that changes a piece writes its meshes and print
 solids again; the CI gate refuses one that does not.

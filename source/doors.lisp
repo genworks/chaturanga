@@ -51,7 +51,88 @@ the lab's files door serves; cs-write-piece-files in piece-files.lisp makes them
 (defparameter *cs-print-file* "pieces-print.json"
   "The pieces as closed solids for 3D printing, one file the lab's files door serves beside the
 piece meshes: each kind's height in mm, its vertices in whole microns and its triangles.
-cs-write-print-files in print-files.lisp makes it in-house; the page writes a kind's STL from it.")
+cs-write-print-files in print-files.lisp makes it in-house; the page writes a kind's STL from it.
+The standard set only: a piece in a page's own shape comes from cs-print-kind-json.")
+
+;;; A piece in a page's own shape, for its STL: the page's 3D view shows the pieces in the
+;;; shape its Piece shapes sliders set (the app's my-pieces section), and its STL is that piece.
+;;; The server makes the solid when the page asks (the app's print field and my-print section),
+;;; from what that piece takes of the shape, keeps the last few it made, and makes one at a
+;;; time.  About a quarter of a second a piece, half a second for the largest queen.
+
+(defun cs-print-kind-name (kind)
+  "KIND's name in *cs-print-kinds* (king for #\\K), or nil for a character that is not a piece."
+  (cdr (assoc kind *cs-print-kinds*)))
+
+(defun cs-print-shape (kind shape)
+  "What KIND's piece takes of SHAPE (cs-clean-shape's plist), as a plist in *cs-shape-spec*'s
+order: its height and girth and its own parameter (the king's cross, the queen's crown, the
+rook's battlements, the bishop's cut, the pawn's head), each only when it is not the standard;
+nil when the piece stays standard."
+  (let ((own (case kind (#\K :cross) (#\Q :crown) (#\R :merlons) (#\B :cut) (#\P :pawn-head))))
+    (loop for (name nil nil nil nil nil default) in *cs-shape-spec*
+          for value = (getf shape name default)
+          when (and (member name (list :height :girth own)) (/= value default))
+            append (list name value))))
+
+(defun cs-print-shape-text (shape)
+  "SHAPE's letters and numbers, only the parameters it names, in *cs-shape-spec*'s order
+(h105k120): cs-print-shape's plist written as the shape field writes it."
+  (format nil "~{~a~}" (loop for (name letter) in *cs-shape-spec*
+                             for value = (getf shape name)
+                             when value collect (format nil "~a~d" letter value))))
+
+(defun cs-print-stl-name (kind shape)
+  "The file name a page gives KIND's STL in SHAPE: chaturanga-king.stl for the standard piece,
+chaturanga-king-h105k120.stl for a shape (only what the piece takes of it)."
+  (let ((sh (cs-print-shape kind shape)))
+    (cs-print-file-name (format nil "~a~@[-~a~]" (or (cs-print-kind-name kind) "piece")
+                                (and sh (cs-print-shape-text sh))))))
+
+(defvar *cs-print-lock* (bt:make-lock "chess-print")
+  "Held while a shaped solid is looked up or made: one at a time, so a burst of asks waits in
+line rather than running Manifold side by side.")
+
+(defvar *cs-print-cache* nil
+  "The shaped solids made lately, newest first: (key . text), the key the kind and the text of
+what it takes of the shape (Kh105k120), the text cs-print-kind-json's.")
+
+(defparameter *cs-print-cache-size* 48
+  "How many shaped solids the server keeps, about 130 KB of text each.")
+
+(defvar *cs-print-made* 0
+  "How many shaped solids this server has made, kept or not (the tests count them).")
+
+(defvar *cs-print-error* nil
+  "The last error making a shaped solid, as text (Manifold's library missing, say), or nil.")
+
+(defun cs-print-kind-json (kind shape)
+  "The text a page writes KIND's STL from when its pieces are in SHAPE (cs-clean-shape's
+plist): cs-print-json's, for that one kind, its solid made here by cs-print-solid and kept
+among the last *cs-print-cache-size*.  Nil for a KIND that is not one of *cs-print-kinds*, for
+a shape that leaves the piece standard (the page has the standard piece in its file), and when
+the solid cannot be made or is not closed (*cs-print-error* says why)."
+  (let ((sh (and (cs-print-kind-name kind) (cs-print-shape kind shape))))
+    (when sh
+      (let ((key (format nil "~a~a" kind (cs-print-shape-text sh))))
+        (bt:with-lock-held (*cs-print-lock*)
+          (let ((hit (assoc key *cs-print-cache* :test #'string=)))
+            (if hit
+                (progn (setq *cs-print-cache* (cons hit (remove hit *cs-print-cache* :test #'eq)))
+                       (cdr hit))
+                (let ((text (handler-case
+                                (multiple-value-bind (solid points tris report) (cs-print-solid kind :shape sh)
+                                  (incf *cs-print-made*)
+                                  (if (cs-print-closed? (getf report :check))
+                                      (cs-print-json (list (list kind (cs-print-kind-name kind) solid points tris report)))
+                                      (progn (setq *cs-print-error* (format nil "~a is not closed: ~s" key (getf report :check)))
+                                             nil)))
+                              (error (e) (setq *cs-print-error* (format nil "~a: ~a" key e)) nil))))
+                  (when text
+                    (push (cons key text) *cs-print-cache*)
+                    (when (> (length *cs-print-cache*) *cs-print-cache-size*)
+                      (setq *cs-print-cache* (subseq *cs-print-cache* 0 *cs-print-cache-size*))))
+                  text))))))))
 
 (defun cs-piece-data ()
   "The size heading's data-pieces: the fine and the coarse meshes' addresses, space-separated."

@@ -2743,14 +2743,18 @@
              (stone-board sc cont (aref tx 0) (aref tx 1) outdoor)
              (furniture sc cont (aref tx 0) (aref tx 1) outdoor (and (is-table) (not ar)))))))))
  (set-interval (lambda () (ps:try (fu-tick) (:catch (e) (rec e)))) 300)))
-   ;; the STL a visitor asks for, written here from the closed solids of pieces-print.json
-   ;; (cs-write-print-files: each kind one closed shell, its vertices in whole microns): binary,
-   ;; in mm, a king of 100 mm.  The display meshes would not do: they are open under the foot
-   ;; and where one patch sinks into another, and a slicer refuses them
+   ;; the STL a visitor asks for, written here from a closed solid (each kind one closed
+   ;; shell, its vertices in whole microns): binary, in mm, a king of 100 mm.  The standard
+   ;; set's come from pieces-print.json (cs-write-print-files); a piece in the shape the page's
+   ;; 3D view shows comes from the server (print-shaped).  The display meshes would not do:
+   ;; they are open under the foot and where one patch sinks into another, and a slicer
+   ;; refuses them
    (cs-ps
     '(progn
        (ps:var *stl-names* (ps:create "K" "king" "Q" "queen" "R" "rook" "B" "bishop" "N" "knight" "P" "pawn"))
-       (defun build-stl (data kind)
+       (defun build-stl (data kind label)
+         ;; LABEL names the piece in the file's header: its kind's name, or the shaped file's
+         ;; name without chaturanga- and .stl (king-h105k120)
          (let ((kk (and data (ps:@ data kinds) (aref (ps:@ data kinds) kind))))
            (unless kk (return-from build-stl nil))
            (let* ((p (ps:@ kk p)) (idx (ps:@ kk i))
@@ -2762,7 +2766,7 @@
              (let* ((buf (ps:new (-array-buffer (+ 84 (* 50 total)))))
                     (u8 (ps:new (-uint8-array buf)))
                     (dv (ps:new (-data-view buf)))
-                    (hdr (+ "Chaturanga Staunton " (or (aref *stl-names* kind) kind) ", mm, one closed solid"))
+                    (hdr (+ "Chaturanga Staunton " (or label (aref *stl-names* kind) kind) ", mm, one closed solid"))
                     (off 84))
                (dotimes (j (min 80 (ps:@ hdr length)))
                  (setf (aref u8 j) (ps:chain hdr (char-code-at j))))
@@ -2808,26 +2812,76 @@
                               (then (lambda (r) (if (ps:@ r ok) (ps:chain r (json)) nil)))
                               (then (lambda (j) (when j (setf (ps:@ window chess-stl-cache) j)) j))))
                  (t (ps:chain -promise (resolve nil))))))
+       ;; the shape the page's 3D view shows its pieces in: the my-pieces section's key without
+       ;; its detail (h100g100m6q8b24p100k120), or "" for the standard set (and with the 3D
+       ;; board off, where the section is empty too)
+       (defun view-shape ()
+         (let* ((el (ps:chain document (get-element-by-id "chess-my-pieces")))
+                (k (or (and el (ps:chain el (get-attribute "data-key"))) "")))
+           (if (eql k "") "" (aref (ps:chain k (split "-")) 0))))
+       ;; WANT (a kind letter and a shape's text) made by the server: it goes into the print field,
+       ;; whose change the server answers with the my-print section, its key WANT.  A promise of
+       ;; the section's (data name): at once when the section already holds WANT, else when it
+       ;; comes back; nil after a minute
+       (defun print-shaped (want)
+         (ps:new (-promise
+                  (lambda (done)
+                    (let* ((f (ps:chain document (query-selector "#chess-print-field input")))
+                           (t0 (ps:chain -date (now)))
+                           (timer nil)
+                           (look (lambda ()
+                                   (let ((el (ps:chain document (get-element-by-id "chess-my-print"))))
+                                     (if (and el (eql (ps:chain el (get-attribute "data-key")) want))
+                                         (let ((j (ps:chain el (get-attribute "data-json"))) (data nil))
+                                           (when j
+                                             (ps:try (setf data (ps:chain -j-s-o-n (parse j)))
+                                                     (:catch (e) (setf data nil))))
+                                           (done (ps:create data data name (ps:chain el (get-attribute "data-name"))))
+                                           t)
+                                         false)))))
+                      (unless (funcall look)
+                        (when (and f (not (eql (ps:@ f value) want)))
+                          (setf (ps:@ f value) want)
+                          (ps:chain f (dispatch-event (ps:new (-event "change" (ps:create :bubbles t))))))
+                        (setf timer (set-interval (lambda ()
+                                                    (cond ((funcall look) (clear-interval timer))
+                                                          ((> (- (ps:chain -date (now)) t0) 60000)
+                                                           (clear-interval timer)
+                                                           (done nil))))
+                                                  200))))))))
        (setf (ps:@ window chess-download-stl)
              (lambda (kind btn)
-               (let ((k (or kind "K")) (old (and btn (ps:@ btn text-content))))
+               (let* ((k (or kind "K")) (old (and btn (ps:@ btn text-content)))
+                      (sh (view-shape)))
                  (when btn (setf (ps:@ btn text-content) "Building..."))
-                 (ps:chain (print-json)
-                           (then (lambda (data)
-                                   (let ((buf (build-stl data k)))
+                 (ps:chain (if (eql sh "")
+                               (ps:chain (print-json)
+                                         (then (lambda (data)
+                                                 (ps:create data data
+                                                            name (+ "chaturanga-" (or (aref *stl-names* k) k) ".stl")))))
+                               (print-shaped (+ k sh)))
+                           (then (lambda (got)
+                                   (let* ((data (and got (ps:@ got data)))
+                                          (name (and got (ps:@ got name)))
+                                          (label (and name (ps:chain name (replace (ps:regex "/^chaturanga-|\\.stl$/g") ""))))
+                                          (buf (build-stl data k label))
+                                          (h (and buf (ps:@ (aref (ps:@ data kinds) k) h))))
                                      (when buf
                                        (let* ((blob (ps:new (-blob (array buf) (ps:create :type "model/stl"))))
                                               (url (ps:chain -u-r-l (create-object-u-r-l blob)))
                                               (a (ps:chain document (create-element "a"))))
                                          (setf (ps:@ a href) url
-                                               (ps:@ a download) (+ "chaturanga-" (or (aref *stl-names* k) k) ".stl"))
+                                               (ps:@ a download) name)
                                          (ps:chain document body (append-child a))
                                          (ps:chain a (click))
                                          (ps:chain a (remove))
                                          (set-timeout (lambda () (ps:chain -u-r-l (revoke-object-u-r-l url))) 2000)))
                                      (when btn
-                                       (setf (ps:@ btn text-content) (if buf "Downloaded" "Unavailable"))
-                                       (set-timeout (lambda () (setf (ps:@ btn text-content) old)) 2000)))))
+                                       (setf (ps:@ btn text-content)
+                                             (if buf
+                                                 (if h (+ "Downloaded (" (ps:chain -math (round h)) " mm)") "Downloaded")
+                                                 "Unavailable"))
+                                       (set-timeout (lambda () (setf (ps:@ btn text-content) old)) 2500)))))
                            (catch (lambda () (when btn (setf (ps:@ btn text-content) old))))))))))
    ;; the page's own tick, every 300 ms
    (cs-ps '(set-interval tick 300))
